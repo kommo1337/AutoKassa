@@ -31,7 +31,8 @@ namespace AutoKassa.Services.Transactions
                     NumberStyles.Any,
                     CultureInfo.InvariantCulture,
                     out decimal amount)
-                || amount <= 0)
+                || amount <= 0
+                || amount > FinancialLimits.MaxAmount)
             {
                 showError("Введите корректную сумму");
                 return null;

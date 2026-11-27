@@ -59,20 +59,25 @@ namespace AutoKassa.Services
 
         /// <summary>
         /// Навигация к указанному ViewModel с параметром
-        /// (параметр можно передать через свойство ViewModel)
         /// </summary>
         public void NavigateTo<TViewModel>(object parameter) where TViewModel : ViewModelBase
         {
             var oldView = _currentView;
             var viewModel = _serviceProvider.GetRequiredService<TViewModel>();
+            if (viewModel is not INavigationParameterReceiver receiver)
+            {
+                throw new InvalidOperationException(
+                    $"ViewModel {typeof(TViewModel).Name} должна реализовывать {nameof(INavigationParameterReceiver)} для навигации с параметром.");
+            }
 
-            // Не делаем ничего, если уже на этой вкладке
+            receiver.Initialize(parameter);
+
             if (oldView == viewModel)
+            {
+                if (viewModel is INavigationAware currentNav)
+                    currentNav.OnNavigatedTo();
                 return;
-
-            // Если ViewModel имеет метод Initialize, вызываем его с параметром
-            var initializeMethod = viewModel.GetType().GetMethod("Initialize");
-            initializeMethod?.Invoke(viewModel, new[] { parameter });
+            }
 
             if (oldView is INavigationAware oldNav)
                 oldNav.OnNavigatedFrom();

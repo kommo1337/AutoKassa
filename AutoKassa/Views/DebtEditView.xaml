@@ -1,0 +1,191 @@
+<UserControl x:Class="AutoKassa.Views.DebtEditView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="530" MaxWidth="530"
+             Loaded="DebtEditView_Loaded" PreviewKeyDown="DebtEditView_PreviewKeyDown">
+    <UserControl.Resources>
+        <Style x:Key="DirectionButtonStyle" TargetType="Button" BasedOn="{StaticResource ActionButtonStyle}">
+            <Setter Property="MinHeight" Value="46"/>
+            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid Margin="26">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Margin="0,0,0,16">
+            <TextBlock Text="{Binding Title}" FontSize="19" FontWeight="SemiBold"/>
+            <TextBlock Text="Обязательство без движения денег на дату создания" FontSize="11"
+                       Foreground="{StaticResource MutedTextBrush}" Margin="0,3,0,0"/>
+        </StackPanel>
+
+        <Grid Grid.Row="1">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel IsEnabled="{Binding IsContentEnabled}" Visibility="{Binding IsInitialized, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock Text="НАПРАВЛЕНИЕ" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource MutedTextBrush}"/>
+                    <Grid Margin="0,6,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Content="Нам должны" Command="{Binding SelectIncomeCommand}" Margin="0,0,5,0">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource DirectionButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsIncome}" Value="True">
+                                            <Setter Property="Background" Value="#DCFCE7"/>
+                                            <Setter Property="Foreground" Value="#15803D"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button Grid.Column="1" Content="Мы должны" Command="{Binding SelectExpenseCommand}" Margin="5,0,0,0">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource DirectionButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsExpense}" Value="True">
+                                            <Setter Property="Background" Value="#FEE2E2"/>
+                                            <Setter Property="Foreground" Value="#B91C1C"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                    </Grid>
+                    <TextBlock Text="{Binding DirectionExplanation}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,14"/>
+
+                    <Grid>
+                        <TextBlock Text="КОНТРАГЕНТ *" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource MutedTextBrush}"/>
+                        <Button Content="Новый контрагент" Command="{Binding ToggleQuickCreateCommand}"
+                                Style="{StaticResource ActionButtonStyle}" Padding="8,3" MinHeight="30"
+                                HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Visibility="{Binding IsQuickCreateAvailable, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                    </Grid>
+                    <ComboBox ItemsSource="{Binding Counterparties}" SelectedItem="{Binding SelectedCounterparty}"
+                              DisplayMemberPath="Name" Padding="9" Margin="0,6,0,4"/>
+                    <TextBlock Text="{Binding CounterpartyError}" Foreground="{StaticResource AccentRedBrush}" FontSize="11"
+                               TextWrapping="Wrap" Margin="0,0,0,10" Visibility="{Binding CounterpartyError, Converter={StaticResource StringToVisibilityConverter}}"/>
+
+                    <Border Background="#F8F9FB" BorderBrush="{StaticResource BorderLightBrush}" BorderThickness="1"
+                            CornerRadius="10" Padding="12" Margin="0,4,0,12"
+                            Visibility="{Binding ShowQuickCreate, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <StackPanel>
+                            <TextBlock Text="Быстрое создание" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <TextBlock Text="Название * (до 150 символов)" FontSize="11" Foreground="{StaticResource MutedTextBrush}"/>
+                            <TextBox Text="{Binding QuickName, UpdateSourceTrigger=PropertyChanged}" MaxLength="150" Padding="8" Margin="0,4,0,3"/>
+                            <TextBlock Text="{Binding QuickNameError}" Foreground="{StaticResource AccentRedBrush}" FontSize="11"
+                                       Visibility="{Binding QuickNameError, Converter={StaticResource StringToVisibilityConverter}}"/>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,5,0">
+                                    <TextBlock Text="Тип" FontSize="11" Foreground="{StaticResource MutedTextBrush}"/>
+                                    <ComboBox ItemsSource="{Binding AvailableCounterpartyTypes}" SelectedItem="{Binding QuickType}" Padding="7" Margin="0,4,0,0">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate><TextBlock Text="{Binding Converter={StaticResource CounterpartyTypeToTextConverter}}"/></DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="5,0,0,0">
+                                    <TextBlock Text="Телефон (до 20 символов)" FontSize="11" Foreground="{StaticResource MutedTextBrush}"/>
+                                    <TextBox Text="{Binding QuickPhone, UpdateSourceTrigger=PropertyChanged}" MaxLength="20" Padding="8" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="{Binding QuickPhoneError}" Foreground="{StaticResource AccentRedBrush}" FontSize="11" Margin="0,3,0,0"
+                                       Visibility="{Binding QuickPhoneError, Converter={StaticResource StringToVisibilityConverter}}"/>
+                            <TextBlock Text="{Binding QuickCreateError}" Foreground="{StaticResource AccentRedBrush}" FontSize="11"
+                                       TextWrapping="Wrap" Margin="0,5,0,0" Visibility="{Binding HasQuickCreateError, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                            <Button Content="Создать и выбрать" Command="{Binding CreateCounterpartyCommand}"
+                                    Style="{StaticResource PillButton}" Padding="11,6" MinHeight="36" Margin="0,10,0,0"/>
+                            <StackPanel Visibility="{Binding IsQuickCreating, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,7,0,0">
+                                <TextBlock Text="Создание контрагента…" FontSize="11" Foreground="{StaticResource MutedTextBrush}"/>
+                                <ProgressBar Height="3" IsIndeterminate="True" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="СУММА *" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource MutedTextBrush}"/>
+                    <TextBox x:Name="AmountTextBox" Text="{Binding AmountText, UpdateSourceTrigger=PropertyChanged}"
+                             Padding="12,9" FontSize="22" FontWeight="SemiBold" Margin="0,6,0,4"/>
+                    <TextBlock Text="{Binding AmountError}" Foreground="{StaticResource AccentRedBrush}" FontSize="11"
+                               Margin="0,0,0,12" Visibility="{Binding AmountError, Converter={StaticResource StringToVisibilityConverter}}"/>
+
+                    <TextBlock Text="КАТЕГОРИЯ *" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource MutedTextBrush}"/>
+                    <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}"
+                              DisplayMemberPath="Name" Padding="9" Margin="0,6,0,4"/>
+                    <TextBlock Text="{Binding CategoryError}" Foreground="{StaticResource AccentRedBrush}" FontSize="11"
+                               Margin="0,0,0,12" Visibility="{Binding CategoryError, Converter={StaticResource StringToVisibilityConverter}}"/>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,7,0">
+                            <TextBlock Text="ДАТА ДОЛГА *" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource MutedTextBrush}"/>
+                            <DatePicker SelectedDate="{Binding Date}" Margin="0,6,0,12"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Margin="7,0,0,0">
+                            <Grid>
+                                <TextBlock Text="СРОК ВОЗВРАТА" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource MutedTextBrush}"/>
+                                <Button Content="Без срока" Command="{Binding ClearDueDateCommand}" HorizontalAlignment="Right"
+                                        Style="{StaticResource ActionButtonStyle}" Padding="6,2" FontSize="10" MinHeight="26"/>
+                            </Grid>
+                            <DatePicker SelectedDate="{Binding DueDate}" Margin="0,6,0,4"/>
+                            <TextBlock Text="{Binding DueDateError}" Foreground="{StaticResource AccentRedBrush}" FontSize="11"
+                                       TextWrapping="Wrap" Margin="0,0,0,8" Visibility="{Binding DueDateError, Converter={StaticResource StringToVisibilityConverter}}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="ОСНОВАНИЕ / ОПИСАНИЕ (ДО 500 СИМВОЛОВ)" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{StaticResource MutedTextBrush}" TextWrapping="Wrap"/>
+                    <TextBox Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}" MinHeight="76" MaxLength="500"
+                             TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Padding="10" Margin="0,6,0,4"/>
+                    <TextBlock Text="{Binding DescriptionError}" Foreground="{StaticResource AccentRedBrush}" FontSize="11"
+                               Visibility="{Binding DescriptionError, Converter={StaticResource StringToVisibilityConverter}}"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibilityConverter}}">
+                <ProgressBar Width="180" Height="4" IsIndeterminate="True"/>
+                <TextBlock Text="Загрузка данных формы…" Foreground="{StaticResource MutedTextBrush}" HorizontalAlignment="Center" Margin="0,9,0,0"/>
+            </StackPanel>
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360"
+                        Visibility="{Binding HasInitializationError, Converter={StaticResource BoolToVisibilityConverter}}">
+                <TextBlock Text="{Binding InitializationError}" Foreground="{StaticResource AccentRedBrush}"
+                           TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,10,0"/>
+                <Button Content="Повторить" Command="{Binding RetryInitializationCommand}" Style="{StaticResource PillButton}" Padding="14,7"/>
+            </StackPanel>
+        </Grid>
+
+        <StackPanel Grid.Row="2" Margin="0,16,0,0">
+            <ProgressBar Height="3" IsIndeterminate="True" Margin="0,0,0,9"
+                         Visibility="{Binding IsSaving, Converter={StaticResource BoolToVisibilityConverter}}"/>
+            <TextBlock Text="Ctrl+Enter — сохранить · Shift+Enter — сохранить и создать ещё · Esc — закрыть"
+                       FontSize="10" Foreground="{StaticResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,0,0,9"/>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button Content="Отмена" Command="{Binding CancelCommand}" Style="{StaticResource ActionButtonStyle}" MinHeight="40"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="Добавить и создать ещё" Command="{Binding SaveAndAddNextCommand}"
+                            Style="{StaticResource ActionButtonStyle}" Padding="12,8" MinHeight="40" Margin="0,0,8,0"
+                            Visibility="{Binding IsEditMode, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=inverse}"/>
+                    <Button Content="{Binding SaveButtonText}" Command="{Binding SaveCommand}"
+                            Style="{StaticResource PillButton}" Padding="15,8" MinHeight="40"/>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </Grid>
+</UserControl>

@@ -1,38 +1,43 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using AutoKassa.ViewModels;
 
-namespace AutoKassa.Views
+namespace AutoKassa.Views;
+
+public partial class DebtRepaymentView : UserControl
 {
-    /// <summary>
-    /// Interaction logic for DebtRepaymentView.xaml
-    /// </summary>
-    public partial class DebtRepaymentView : UserControl
+    private static readonly Regex InvalidAmountCharacters = new(@"[^0-9,.\s]");
+
+    public DebtRepaymentView()
     {
-        private static readonly Regex _amountInputRegex = new Regex(@"[^0-9,.]");
+        InitializeComponent();
+        DataObject.AddPastingHandler(AmountTextBox, AmountTextBox_Paste);
+    }
 
-        public DebtRepaymentView()
-        {
-            InitializeComponent();
+    private void AmountTextBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
+        => e.Handled = InvalidAmountCharacters.IsMatch(e.Text);
 
-            // Ограничиваем вставку в поле суммы только допустимыми символами
-            DataObject.AddPastingHandler(AmountTextBox, AmountTextBox_Paste);
-        }
+    private void AmountTextBox_Paste(object sender, DataObjectPastingEventArgs e)
+    {
+        if (!e.SourceDataObject.GetDataPresent(DataFormats.Text, true)) return;
+        var text = e.SourceDataObject.GetData(DataFormats.Text, true) as string;
+        if (text != null && InvalidAmountCharacters.IsMatch(text)) e.CancelCommand();
+    }
 
-        private void AmountTextBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
-        {
-            e.Handled = _amountInputRegex.IsMatch(e.Text);
-        }
+    private void DebtRepaymentView_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (DataContext is not DebtRepaymentViewModel viewModel) return;
+        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
+            Execute(viewModel.RepayCommand, e);
+        else if (e.Key == Key.Escape)
+            Execute(viewModel.CancelCommand, e);
+    }
 
-        private void AmountTextBox_Paste(object sender, DataObjectPastingEventArgs e)
-        {
-            if (!e.SourceDataObject.GetDataPresent(DataFormats.Text, true))
-                return;
-
-            var text = e.SourceDataObject.GetData(DataFormats.Text, true) as string;
-            if (text != null && _amountInputRegex.IsMatch(text))
-                e.CancelCommand();
-        }
+    private static void Execute(ICommand command, KeyEventArgs e)
+    {
+        if (command.CanExecute(null)) command.Execute(null);
+        e.Handled = true;
     }
 }

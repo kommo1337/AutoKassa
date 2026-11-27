@@ -4,7 +4,6 @@ using AutoKassa.Models.Enums;
 using AutoKassa.Services;
 using AutoKassa.Services.Backup;
 using AutoKassa.Services.Backup.YandexDisk;
-using AutoKassa.Services.CreditCards;
 using AutoKassa.Services.Settings;
 using Microsoft.Win32;
 using System.Collections.ObjectModel;
@@ -25,7 +24,6 @@ namespace AutoKassa.ViewModels
         private readonly ISettingsValidator _validator;
         private readonly IBackupCoordinator _backupCoordinator;
         private readonly IAppInfoService _appInfoService;
-        private readonly ICreditCardSettingsService _creditCardSettingsService;
         private readonly ILockService _lockService;
         private readonly IYandexDiskAuthService _yandexAuthService;
         private readonly IYandexDiskBackupService _yandexBackupService;
@@ -90,15 +88,6 @@ namespace AutoKassa.ViewModels
 
         // Безопасность
         private bool _requirePasswordOnStartup;
-        private int _passwordExpireDays;
-
-        // Кредитная карта
-        private decimal _creditCardLimit;
-        private decimal _creditCardCurrentDebt;
-        private decimal _creditCardInterestRate;
-        private int _creditCardPaymentDay;
-        private DateTime? _creditCardLastPaymentDate;
-        private decimal _creditCardMinimumPaymentPercent;
 
         // О программе
         private string _appVersion;
@@ -147,7 +136,6 @@ namespace AutoKassa.ViewModels
             ISettingsValidator validator,
             IBackupCoordinator backupCoordinator,
             IAppInfoService appInfoService,
-            ICreditCardSettingsService creditCardSettingsService,
             ILockService lockService,
             IYandexDiskAuthService yandexAuthService,
             IYandexDiskBackupService yandexBackupService,
@@ -164,7 +152,6 @@ namespace AutoKassa.ViewModels
             _validator = validator;
             _backupCoordinator = backupCoordinator;
             _appInfoService = appInfoService;
-            _creditCardSettingsService = creditCardSettingsService;
             _lockService = lockService;
             _yandexAuthService = yandexAuthService;
             _yandexBackupService = yandexBackupService;
@@ -178,6 +165,7 @@ namespace AutoKassa.ViewModels
             ExportCommand = new AsyncRelayCommand(ExportSettingsAsync);
             ImportCommand = new AsyncRelayCommand(ImportSettingsAsync);
             ChangePasswordCommand = new RelayCommand(_ => ChangePassword());
+            EditOrganizationProfileCommand = new RelayCommand(_ => _dialogService.ShowDialog<OrganizationProfileEditViewModel>());
             SelectBackupPathCommand = new RelayCommand(_ => SelectBackupPath());
             CreateBackupCommand = new AsyncRelayCommand(CreateBackupAsync);
             RestoreBackupCommand = new AsyncRelayCommand(RestoreBackupAsync);
@@ -471,51 +459,6 @@ namespace AutoKassa.ViewModels
             set { if (SetProperty(ref _requirePasswordOnStartup, value)) MarkAsChanged(); }
         }
 
-        public int PasswordExpireDays
-        {
-            get => _passwordExpireDays;
-            set { if (SetProperty(ref _passwordExpireDays, value)) MarkAsChanged(); }
-        }
-
-        #endregion
-
-        #region Кредитная карта
-
-        public decimal CreditCardLimit
-        {
-            get => _creditCardLimit;
-            set { if (SetProperty(ref _creditCardLimit, value)) MarkAsChanged(); }
-        }
-
-        public decimal CreditCardCurrentDebt
-        {
-            get => _creditCardCurrentDebt;
-            set { if (SetProperty(ref _creditCardCurrentDebt, value)) MarkAsChanged(); }
-        }
-
-        public decimal CreditCardInterestRate
-        {
-            get => _creditCardInterestRate;
-            set { if (SetProperty(ref _creditCardInterestRate, value)) MarkAsChanged(); }
-        }
-
-        public int CreditCardPaymentDay
-        {
-            get => _creditCardPaymentDay;
-            set { if (SetProperty(ref _creditCardPaymentDay, value)) MarkAsChanged(); }
-        }
-
-        public DateTime? CreditCardLastPaymentDate
-        {
-            get => _creditCardLastPaymentDate;
-            set { if (SetProperty(ref _creditCardLastPaymentDate, value)) MarkAsChanged(); }
-        }
-
-        public decimal CreditCardMinimumPaymentPercent
-        {
-            get => _creditCardMinimumPaymentPercent;
-            set { if (SetProperty(ref _creditCardMinimumPaymentPercent, value)) MarkAsChanged(); }
-        }
 
         #endregion
 
@@ -563,6 +506,7 @@ namespace AutoKassa.ViewModels
         public ICommand ExportCommand { get; }
         public ICommand ImportCommand { get; }
         public ICommand ChangePasswordCommand { get; }
+        public ICommand EditOrganizationProfileCommand { get; }
         public ICommand SelectBackupPathCommand { get; }
         public ICommand CreateBackupCommand { get; }
         public ICommand RestoreBackupCommand { get; }
@@ -632,30 +576,15 @@ namespace AutoKassa.ViewModels
                 }
 
                 IsLoading = true;
-                _mapper.MapToModel(this, _currentSettings);
-                await _settingsService.SaveSettingsAsync(_currentSettings);
+                var updatedSettings = _mapper.Clone(_currentSettings);
+                _mapper.MapToModel(this, updatedSettings);
+                await _settingsService.SaveSettingsAsync(updatedSettings);
 
-                try { await _creditCardSettingsService.SyncFromSettingsAsync(_currentSettings); }
-                catch (Exception ex)
-                {
-                    Serilog.Log.Error(ex, "Ошибка синхронизации кредитной карты с настройками");
-                    _dialogService.ShowWarning("Не удалось синхронизировать кредитную карту с новыми настройками. Подробности — в файле журнала (папка logs).");
-                }
-
+                _currentSettings = updatedSettings;
+                _mapper.MapToViewModel(_currentSettings, this);
+                await ApplySettingsEffectsAsync();
                 _originalSettings = _mapper.Clone(_currentSettings);
                 HasUnsavedChanges = false;
-                _dataChangeService?.NotifyDataChanged();
-
-                // Сроки бэкапа могли измениться — пробуждаем координатор для внеочередной проверки в фоне.
-                _automaticBackupService.RequestCheck();
-
-                // Применяем настройки автоблокировки к таймеру сразу,
-                // не дожидаясь перезапуска приложения
-                if (AutoLockEnabled && AutoLockMinutes > 0)
-                    _lockService.StartAutoLockTimer(); // Перечитает настройки и пересоздаст интервал
-                else
-                    _lockService.StopAutoLockTimer();
-
                 _toastService.ShowSuccess("Настройки сохранены");
             }
             catch (Exception ex)
@@ -667,6 +596,19 @@ namespace AutoKassa.ViewModels
             {
                 IsLoading = false;
             }
+        }
+
+        private async Task ApplySettingsEffectsAsync()
+        {
+            _dataChangeService.NotifyDataChanged();
+            _automaticBackupService.RequestCheck();
+
+            if (AutoLockEnabled && AutoLockMinutes > 0)
+                _lockService.StartAutoLockTimer();
+            else
+                _lockService.StopAutoLockTimer();
+
+            await RefreshCloudStatusAsync();
         }
 
         private void Cancel()
@@ -683,11 +625,10 @@ namespace AutoKassa.ViewModels
 
                 await _settingsService.ResetToDefaultsAsync();
                 _currentSettings = await _settingsService.GetSettingsAsync();
-                _originalSettings = _mapper.Clone(_currentSettings);
-
                 _mapper.MapToViewModel(_currentSettings, this);
+                await ApplySettingsEffectsAsync();
+                _originalSettings = _mapper.Clone(_currentSettings);
                 HasUnsavedChanges = false;
-                _dataChangeService?.NotifyDataChanged();
 
                 _toastService.ShowSuccess("Настройки сброшены");
             }
@@ -752,10 +693,10 @@ namespace AutoKassa.ViewModels
                 if (success)
                 {
                     _currentSettings = await _settingsService.GetSettingsAsync();
-                    _originalSettings = _mapper.Clone(_currentSettings);
                     _mapper.MapToViewModel(_currentSettings, this);
+                    await ApplySettingsEffectsAsync();
+                    _originalSettings = _mapper.Clone(_currentSettings);
                     HasUnsavedChanges = false;
-                    _dataChangeService?.NotifyDataChanged();
 
                     _toastService.ShowSuccess("Настройки импортированы");
                 }

@@ -18,7 +18,7 @@ namespace AutoKassa.Tests.Services
             // передаём фейки вместо null, подписка на null бросила бы исключение.
             return new SettingsViewModel(
                 null!, null!, null!, null!, new FakeDataChangeService(),
-                null!, null!, null!, null!, null!, null!,
+                null!, null!, null!, null!, null!,
                 new FakeYandexDiskAuthService(), new FakeYandexDiskBackupService(),
                 new FakeAutomaticBackupService(), null!, new FakeYandexDiskClientIdStore());
         }
@@ -48,14 +48,7 @@ namespace AutoKassa.Tests.Services
                 BackupPath = @"C:\Backups",
                 BackupKeepCount = 5,
                 YandexDiskBackupEnabled = true,
-                RequirePasswordOnStartup = true,
-                PasswordExpireDays = 90,
-                CreditCardLimit = 200000,
-                CreditCardCurrentDebt = 50000,
-                CreditCardInterestRate = 19.9m,
-                CreditCardPaymentDay = 25,
-                CreditCardLastPaymentDate = new DateTime(2026, 6, 15),
-                CreditCardMinimumPaymentPercent = 7.5m
+                RequirePasswordOnStartup = true
             };
 
             mapper.MapToViewModel(settings, vm);
@@ -79,13 +72,6 @@ namespace AutoKassa.Tests.Services
             vm.BackupKeepCount.Should().Be(5);
             vm.YandexDiskBackupEnabled.Should().BeTrue();
             vm.RequirePasswordOnStartup.Should().BeTrue();
-            vm.PasswordExpireDays.Should().Be(90);
-            vm.CreditCardLimit.Should().Be(200000);
-            vm.CreditCardCurrentDebt.Should().Be(50000);
-            vm.CreditCardInterestRate.Should().Be(19.9m);
-            vm.CreditCardPaymentDay.Should().Be(25);
-            vm.CreditCardLastPaymentDate.Should().Be(new DateTime(2026, 6, 15));
-            vm.CreditCardMinimumPaymentPercent.Should().Be(7.5m);
         }
 
         [Fact]
@@ -97,7 +83,6 @@ namespace AutoKassa.Tests.Services
             vm.AutoLockMinutes = 3;
             vm.DefaultPageSize = 100;
             vm.BackupPath = AppDomain.CurrentDomain.BaseDirectory;
-            vm.CreditCardLimit = 300000;
             vm.YandexDiskBackupEnabled = true;
 
             var settings = new AppSettings();
@@ -107,7 +92,6 @@ namespace AutoKassa.Tests.Services
             settings.AutoLockTimeout.Should().Be(3);
             settings.DefaultPageSize.Should().Be(100);
             settings.BackupPath.Should().Be(Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
-            settings.CreditCardLimit.Should().Be(300000);
             settings.YandexDiskBackupEnabled.Should().BeTrue();
         }
 

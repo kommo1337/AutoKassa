@@ -17,20 +17,16 @@ namespace AutoKassa.Tests.Services
             // передаём фейки вместо null, подписка на null бросила бы исключение.
             return new SettingsViewModel(
                 null!, null!, null!, null!, new FakeDataChangeService(),
-                null!, null!, null!, null!, null!, null!,
+                null!, null!, null!, null!, null!,
                 new FakeYandexDiskAuthService(), new FakeYandexDiskBackupService(),
                 new FakeAutomaticBackupService(), null!, new FakeYandexDiskClientIdStore())
             {
                 AutoLockMinutes = 5,
                 DefaultPageSize = 50,
                 AutoBackupDays = 7,
-                PasswordExpireDays = 30,
                 BackupKeepCount = 10,
-                CreditCardLimit = 100000,
-                CreditCardCurrentDebt = 0,
-                CreditCardInterestRate = 15,
-                CreditCardPaymentDay = 15,
-                CreditCardMinimumPaymentPercent = 10
+                DefaultPaymentType = 1,
+                SelectedDefaultPeriod = "Month"
             };
         }
 
@@ -88,37 +84,13 @@ namespace AutoKassa.Tests.Services
         }
 
         [Fact]
-        public void Validate_NegativeCreditCardLimit_ReturnsError()
-        {
-            var validator = new SettingsValidator();
-            var vm = CreateValidViewModel();
-            vm.CreditCardLimit = -1;
-
-            var errors = validator.Validate(vm);
-
-            errors.Should().ContainSingle(e => e.Contains("Кредитный лимит"));
-        }
-
-        [Fact]
-        public void Validate_CreditCardPaymentDayOutOfRange_ReturnsError()
-        {
-            var validator = new SettingsValidator();
-            var vm = CreateValidViewModel();
-            vm.CreditCardPaymentDay = 32;
-
-            var errors = validator.Validate(vm);
-
-            errors.Should().ContainSingle(e => e.Contains("День платежа"));
-        }
-
-        [Fact]
         public void Validate_MultipleInvalidValues_ReturnsMultipleErrors()
         {
             var validator = new SettingsValidator();
             var vm = CreateValidViewModel();
             vm.AutoLockMinutes = 0;
             vm.DefaultPageSize = 0;
-            vm.CreditCardPaymentDay = 0;
+            vm.AutoBackupDays = 0;
 
             var errors = validator.Validate(vm);
 

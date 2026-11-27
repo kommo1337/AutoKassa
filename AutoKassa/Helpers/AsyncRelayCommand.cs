@@ -117,8 +117,8 @@ namespace AutoKassa.Helpers
             if (_isExecuting)
                 return false;
 
-            var value = GetParameterValue(parameter);
-            return _canExecute?.Invoke(value) ?? true;
+            return TryGetParameterValue(parameter, out var value)
+                && (_canExecute?.Invoke(value) ?? true);
         }
 
         /// <summary>
@@ -129,7 +129,7 @@ namespace AutoKassa.Helpers
             if (!CanExecute(parameter))
                 return;
 
-            var value = GetParameterValue(parameter);
+            TryGetParameterValue(parameter, out var value);
 
             _isExecuting = true;
             RaiseCanExecuteChanged();
@@ -157,15 +157,22 @@ namespace AutoKassa.Helpers
             _canExecuteChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        private static T GetParameterValue(object parameter)
+        private static bool TryGetParameterValue(object parameter, out T value)
         {
             if (parameter == null && default(T) == null)
-                return default;
+            {
+                value = default;
+                return true;
+            }
 
-            if (parameter is T value)
-                return value;
+            if (parameter is T typed)
+            {
+                value = typed;
+                return true;
+            }
 
-            return default;
+            value = default;
+            return false;
         }
     }
 }

@@ -38,17 +38,17 @@ namespace AutoKassa.Services
         /// <summary>
         /// Применить все pending миграции. Вызывать из App.OnStartup() ДО создания остальных сервисов.
         /// </summary>
-        public static async Task MigrateAsync(IDbContextFactory<AppDbContext> contextFactory)
+        public static async Task MigrateAsync(IDbContextFactory<AppDbContext> contextFactory, CancellationToken ct = default)
         {
-            await using var context = contextFactory.CreateDbContext();
-            await context.Database.MigrateAsync();
+            await using var context = await contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            await context.Database.MigrateAsync(ct).ConfigureAwait(false);
 
             // Включаем WAL-режим SQLite для лучшей конкурентности читателей и писателей.
             // WAL позволяет читать из БД во время записи, что критично для стабильности на слабом железе.
             // journal_mode — персистентная настройка файла БД, достаточно выставить один раз.
             // Остальные PRAGMA (synchronous/temp_store/cache_size) живут в рамках соединения
             // и применяются SqlitePragmaInterceptor при каждом открытии соединения.
-            await context.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
+            await context.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;", ct).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -57,7 +57,7 @@ namespace AutoKassa.Services
         private void LoadSettings()
         {
             using var context = _contextFactory.CreateDbContext();
-            _cachedSettings = context.AppSettings.FirstOrDefault();
+            _cachedSettings = context.AppSettings.FirstOrDefault(s => s.Id == 1);
 
             // Если настроек нет (не должно быть, т.к. есть seed data), создаем
             if (_cachedSettings == null)
@@ -132,72 +132,50 @@ namespace AutoKassa.Services
         /// <summary>
         /// Установить пароль (async)
         /// </summary>
-        public async Task SetPasswordAsync(string passwordHash, SecurityQuestion? questionId, string answerHash, string customQuestion = null)
-        {
-            var settings = GetSettings();
-            settings.PasswordHash = passwordHash;
-            settings.SecurityQuestionId = questionId;
-            settings.SecurityAnswerHash = answerHash;
-            settings.CustomSecurityQuestion = customQuestion;
-            await SaveSettingsAsync(settings).ConfigureAwait(false);
-        }
+        public Task SetPasswordAsync(string passwordHash, SecurityQuestion? questionId, string answerHash, string customQuestion = null) =>
+            UpdateSettingsAsync(settings =>
+            {
+                settings.PasswordHash = passwordHash;
+                settings.SecurityQuestionId = questionId;
+                settings.SecurityAnswerHash = answerHash;
+                settings.CustomSecurityQuestion = customQuestion;
+            });
 
         /// <summary>
         /// Обновить пароль (async)
         /// </summary>
-        public async Task UpdatePasswordAsync(string newPasswordHash)
-        {
-            var settings = GetSettings();
-            settings.PasswordHash = newPasswordHash;
-            await SaveSettingsAsync(settings).ConfigureAwait(false);
-        }
+        public Task UpdatePasswordAsync(string newPasswordHash) =>
+            UpdateSettingsAsync(settings => settings.PasswordHash = newPasswordHash);
 
         /// <summary>
         /// Установить таймаут автоблокировки (async)
         /// </summary>
-        public async Task SetAutoLockTimeoutAsync(int minutes)
-        {
-            var settings = GetSettings();
-            settings.AutoLockTimeout = minutes;
-            await SaveSettingsAsync(settings).ConfigureAwait(false);
-        }
+        public Task SetAutoLockTimeoutAsync(int minutes) =>
+            UpdateSettingsAsync(settings => settings.AutoLockTimeout = minutes);
 
         /// <summary>
         /// Установить тему (async)
         /// </summary>
-        public async Task SetThemeAsync(string theme)
-        {
-            var settings = GetSettings();
-            settings.Theme = theme;
-            await SaveSettingsAsync(settings).ConfigureAwait(false);
-        }
+        public Task SetThemeAsync(string theme) =>
+            UpdateSettingsAsync(settings => settings.Theme = theme);
 
         /// <summary>
         /// Установить тип операции по умолчанию (async)
         /// </summary>
-        public async Task SetDefaultOperationTypeAsync(OperationType type)
-        {
-            var settings = GetSettings();
-            settings.DefaultOperationType = (int)type;
-            await SaveSettingsAsync(settings).ConfigureAwait(false);
-        }
+        public Task SetDefaultOperationTypeAsync(OperationType type) =>
+            UpdateSettingsAsync(settings => settings.DefaultOperationType = (int)type);
 
         /// <summary>
         /// Установить категорию по умолчанию для типа операции (async)
         /// </summary>
-        public async Task SetDefaultCategoryIdAsync(OperationType type, int? categoryId)
-        {
-            var settings = GetSettings();
-            if (type == OperationType.Income)
+        public Task SetDefaultCategoryIdAsync(OperationType type, int? categoryId) =>
+            UpdateSettingsAsync(settings =>
             {
-                settings.DefaultIncomeCategoryId = categoryId;
-            }
-            else
-            {
-                settings.DefaultExpenseCategoryId = categoryId;
-            }
-            await SaveSettingsAsync(settings).ConfigureAwait(false);
-        }
+                if (type == OperationType.Income)
+                    settings.DefaultIncomeCategoryId = categoryId;
+                else
+                    settings.DefaultExpenseCategoryId = categoryId;
+            });
 
         #region Асинхронные методы
 
@@ -211,8 +189,8 @@ namespace AutoKassa.Services
             {
                 if (_cachedSettings == null)
                 {
-                    using var context = _contextFactory.CreateDbContext();
-                    _cachedSettings = await context.AppSettings.FirstOrDefaultAsync().ConfigureAwait(false) ?? CreateDefaultSettings();
+                    await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+                    _cachedSettings = await context.AppSettings.FirstOrDefaultAsync(s => s.Id == 1).ConfigureAwait(false) ?? CreateDefaultSettings();
                 }
                 return _cachedSettings;
             }
@@ -227,18 +205,73 @@ namespace AutoKassa.Services
         /// </summary>
         public async Task SaveSettingsAsync(AppSettings settings)
         {
-            using var context = _contextFactory.CreateDbContext();
-            context.Update(settings);
-            await context.SaveChangesAsync();
-
             await _settingsLock.WaitAsync().ConfigureAwait(false);
             try
             {
-                _cachedSettings = settings;
+                await SaveSettingsLockedAsync(settings).ConfigureAwait(false);
             }
             finally
             {
                 _settingsLock.Release();
+            }
+        }
+
+        private async Task UpdateSettingsAsync(Action<AppSettings> update, CancellationToken ct = default)
+        {
+            await _settingsLock.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+                var settings = await context.AppSettings.SingleAsync(s => s.Id == 1, ct).ConfigureAwait(false);
+                update(settings);
+                await SaveSettingsLockedAsync(settings, context, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _settingsLock.Release();
+            }
+        }
+
+        private async Task SaveSettingsLockedAsync(AppSettings settings, AppDbContext? context = null, CancellationToken ct = default)
+        {
+            if (settings.Id != 1)
+                throw new ArgumentException("Настройки должны иметь Id = 1", nameof(settings));
+
+            if (Math.Abs(settings.InitialBalance) > FinancialLimits.MaxAmount
+                || settings.CreditCardLimit > FinancialLimits.MaxAmount
+                || settings.CreditCardCurrentDebt > FinancialLimits.MaxAmount)
+                throw new ArgumentException($"Денежные значения настроек не должны превышать {FinancialLimits.MaxAmount} по модулю", nameof(settings));
+
+            if (settings.BackupPath != null && SanitizeBackupPath(settings.BackupPath) == null)
+                throw new ArgumentException("Путь резервного копирования должен находиться в профиле пользователя или каталоге приложения", nameof(settings));
+
+            if (context == null)
+            {
+                await using var ownedContext = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+                await SaveSettingsLockedAsync(settings, ownedContext, ct).ConfigureAwait(false);
+                return;
+            }
+
+            var storedVersion = await context.AppSettings
+                .AsNoTracking()
+                .Where(s => s.Id == 1)
+                .Select(s => s.Version)
+                .SingleAsync(ct)
+                .ConfigureAwait(false);
+            if (settings.Version != storedVersion)
+                throw new DbUpdateConcurrencyException("Настройки были изменены другой операцией. Повторите сохранение после обновления данных.");
+
+            settings.Version = storedVersion + 1;
+            try
+            {
+                context.Update(settings);
+                await context.SaveChangesAsync(ct).ConfigureAwait(false);
+                _cachedSettings = CloneSettings(settings);
+            }
+            catch
+            {
+                settings.Version = storedVersion;
+                throw;
             }
         }
 
@@ -250,17 +283,14 @@ namespace AutoKassa.Services
             await _settingsLock.WaitAsync().ConfigureAwait(false);
             try
             {
-                var currentPassword = _cachedSettings?.PasswordHash;
-                var currentSecurityQuestion = _cachedSettings?.SecurityQuestionId;
-                var currentSecurityAnswer = _cachedSettings?.SecurityAnswerHash;
-                var currentCustomQuestion = _cachedSettings?.CustomSecurityQuestion;
-
                 if (_cachedSettings == null)
-                {
                     LoadSettings();
-                }
 
-                var settings = _cachedSettings!;
+                var currentPassword = _cachedSettings!.PasswordHash;
+                var currentSecurityQuestion = _cachedSettings.SecurityQuestionId;
+                var currentSecurityAnswer = _cachedSettings.SecurityAnswerHash;
+                var currentCustomQuestion = _cachedSettings.CustomSecurityQuestion;
+                var settings = CloneSettings(_cachedSettings);
 
                 // Создаем настройки по умолчанию, сохраняя пароль
                 settings.AutoLockTimeout = 10;
@@ -302,13 +332,7 @@ namespace AutoKassa.Services
                 settings.SecurityAnswerHash = currentSecurityAnswer;
                 settings.CustomSecurityQuestion = currentCustomQuestion;
 
-                using (var context = _contextFactory.CreateDbContext())
-                {
-                    context.Update(settings);
-                    await context.SaveChangesAsync().ConfigureAwait(false);
-                }
-
-                _cachedSettings = settings;
+                await SaveSettingsLockedAsync(settings).ConfigureAwait(false);
             }
             finally
             {
@@ -324,42 +348,31 @@ namespace AutoKassa.Services
             try
             {
                 var settings = GetSettings();
+                await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
                 var exportData = new SettingsExportData
                 {
+                    SchemaVersion = 1,
                     AutoLockTimeout = settings.AutoLockTimeout,
                     AutoLockEnabled = settings.AutoLockEnabled,
-                    Theme = settings.Theme,
                     DefaultPeriodFilter = settings.DefaultPeriodFilter,
-                    ShowNotifications = settings.ShowNotifications,
-                    ShowOperationsInSidebar = settings.ShowOperationsInSidebar,
                     DefaultPageSize = settings.DefaultPageSize,
-                    ConfirmDelete = settings.ConfirmDelete,
                     AutoGenerateReports = settings.AutoGenerateReports,
                     BackupEnabled = settings.BackupEnabled,
                     AutoBackupDays = settings.AutoBackupDays,
-                    BackupFrequency = settings.BackupFrequency,
                     BackupKeepCount = settings.BackupKeepCount,
                     BackupPath = settings.BackupPath,
                     YandexDiskBackupEnabled = settings.YandexDiskBackupEnabled,
                     RequirePasswordOnStartup = settings.RequirePasswordOnStartup,
-                    PasswordExpireDays = settings.PasswordExpireDays,
-                    Language = settings.Language,
-                    WindowWidth = settings.WindowWidth,
-                    WindowHeight = settings.WindowHeight,
                     DefaultOperationType = settings.DefaultOperationType,
                     DefaultPaymentType = settings.DefaultPaymentType,
                     InitialBalance = settings.InitialBalance,
-                    CreditCardLimit = settings.CreditCardLimit,
-                    CreditCardCurrentDebt = settings.CreditCardCurrentDebt,
-                    CreditCardInterestRate = settings.CreditCardInterestRate,
-                    CreditCardPaymentDay = settings.CreditCardPaymentDay,
-                    CreditCardLastPaymentDate = settings.CreditCardLastPaymentDate,
-                    CreditCardMinimumPaymentPercent = settings.CreditCardMinimumPaymentPercent,
+                    DefaultIncomeCategory = await GetCategoryNameAsync(context, settings.DefaultIncomeCategoryId).ConfigureAwait(false),
+                    DefaultExpenseCategory = await GetCategoryNameAsync(context, settings.DefaultExpenseCategoryId).ConfigureAwait(false),
                     ExportDate = DateTime.Now
                 };
 
                 var json = JsonSerializer.Serialize(exportData, JsonExportOptions);
-                await File.WriteAllTextAsync(filePath, json);
+                await File.WriteAllTextAsync(filePath, json).ConfigureAwait(false);
                 return true;
             }
             catch (Exception ex)
@@ -376,47 +389,52 @@ namespace AutoKassa.Services
         {
             try
             {
-                var json = await File.ReadAllTextAsync(filePath);
+                var json = await File.ReadAllTextAsync(filePath).ConfigureAwait(false);
                 var importData = JsonSerializer.Deserialize<SettingsExportData>(json, JsonOptions);
+                if (importData == null || importData.SchemaVersion > 1)
+                    return false;
 
-                if (importData == null) return false;
+                var settings = CloneSettings(GetSettings());
+                if (importData.AutoLockTimeout is int autoLockTimeout)
+                    settings.AutoLockTimeout = NormalizeImportedValue(nameof(AppSettings.AutoLockTimeout), autoLockTimeout, 1, 60, 10);
+                if (importData.AutoLockEnabled is bool autoLockEnabled)
+                    settings.AutoLockEnabled = autoLockEnabled;
+                if (importData.DefaultPeriodFilter != null)
+                    settings.DefaultPeriodFilter = NormalizeImportedString(nameof(AppSettings.DefaultPeriodFilter), importData.DefaultPeriodFilter, "Month", "Today", "Week", "Month", "Quarter", "Year");
+                if (importData.DefaultPageSize is int pageSize)
+                    settings.DefaultPageSize = NormalizeImportedValue(nameof(AppSettings.DefaultPageSize), pageSize, 10, 100, 20);
+                if (importData.AutoGenerateReports is bool autoGenerateReports)
+                    settings.AutoGenerateReports = autoGenerateReports;
+                if (importData.BackupEnabled is bool backupEnabled)
+                    settings.BackupEnabled = backupEnabled;
+                if (importData.AutoBackupDays is int autoBackupDays)
+                    settings.AutoBackupDays = NormalizeImportedValue(nameof(AppSettings.AutoBackupDays), autoBackupDays, 1, 365, 7);
+                if (importData.BackupKeepCount is int backupKeepCount)
+                    settings.BackupKeepCount = NormalizeImportedValue(nameof(AppSettings.BackupKeepCount), backupKeepCount, 1, 100, 10);
+                if (importData.BackupPath != null)
+                {
+                    settings.BackupPath = string.IsNullOrWhiteSpace(importData.BackupPath) ? null : SanitizeBackupPath(importData.BackupPath);
+                    if (importData.BackupPath.Trim().Length > 0 && settings.BackupPath == null)
+                        return false;
+                }
+                if (importData.YandexDiskBackupEnabled is bool yandexEnabled)
+                    settings.YandexDiskBackupEnabled = yandexEnabled;
+                if (importData.RequirePasswordOnStartup is bool requirePassword)
+                    settings.RequirePasswordOnStartup = requirePassword;
+                if (importData.DefaultOperationType is int operationType)
+                    settings.DefaultOperationType = NormalizeImportedEnum<OperationType>(nameof(AppSettings.DefaultOperationType), operationType, (int)OperationType.Expense);
+                if (importData.DefaultPaymentType is int paymentType)
+                    settings.DefaultPaymentType = NormalizeImportedValue(nameof(AppSettings.DefaultPaymentType), paymentType, 1, 2, 1);
+                if (importData.InitialBalance is decimal initialBalance)
+                    settings.InitialBalance = NormalizeImportedValue(nameof(AppSettings.InitialBalance), initialBalance, -FinancialLimits.MaxAmount, FinancialLimits.MaxAmount, 0m);
 
-                var settings = GetSettings();
+                await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+                if (importData.DefaultIncomeCategory != null)
+                    settings.DefaultIncomeCategoryId = await ResolveCategoryIdAsync(context, importData.DefaultIncomeCategory, OperationType.Income).ConfigureAwait(false);
+                if (importData.DefaultExpenseCategory != null)
+                    settings.DefaultExpenseCategoryId = await ResolveCategoryIdAsync(context, importData.DefaultExpenseCategory, OperationType.Expense).ConfigureAwait(false);
 
-                // Значения из файла могли быть отредактированы вручную — приводим их
-                // к допустимым диапазонам (согласованы с SettingsValidator), иначе
-                // в приложение попадут некорректные настройки
-                settings.AutoLockTimeout = NormalizeImportedValue(nameof(AppSettings.AutoLockTimeout), importData.AutoLockTimeout, 1, 60, 10);
-                settings.AutoLockEnabled = importData.AutoLockEnabled;
-                settings.Theme = NormalizeImportedString(nameof(AppSettings.Theme), importData.Theme, "Light", "Light", "Dark");
-                settings.DefaultPeriodFilter = importData.DefaultPeriodFilter ?? "Month";
-                settings.ShowNotifications = importData.ShowNotifications;
-                settings.ShowOperationsInSidebar = importData.ShowOperationsInSidebar;
-                settings.DefaultPageSize = NormalizeImportedValue(nameof(AppSettings.DefaultPageSize), importData.DefaultPageSize, 10, 100, 20);
-                settings.ConfirmDelete = importData.ConfirmDelete;
-                settings.AutoGenerateReports = importData.AutoGenerateReports;
-                settings.BackupEnabled = importData.BackupEnabled;
-                settings.AutoBackupDays = NormalizeImportedValue(nameof(AppSettings.AutoBackupDays), importData.AutoBackupDays, 1, 365, 7);
-                settings.BackupFrequency = NormalizeImportedString(nameof(AppSettings.BackupFrequency), importData.BackupFrequency, "Weekly", "Daily", "Weekly", "Monthly");
-                settings.BackupKeepCount = NormalizeImportedValue(nameof(AppSettings.BackupKeepCount), importData.BackupKeepCount, 1, 100, 10);
-                settings.BackupPath = SanitizeBackupPath(importData.BackupPath);
-                settings.YandexDiskBackupEnabled = importData.YandexDiskBackupEnabled;
-                settings.RequirePasswordOnStartup = importData.RequirePasswordOnStartup;
-                settings.PasswordExpireDays = NormalizeImportedValue(nameof(AppSettings.PasswordExpireDays), importData.PasswordExpireDays, 0, 365, 0);
-                settings.Language = NormalizeImportedString(nameof(AppSettings.Language), importData.Language, "ru-RU", "ru-RU");
-                settings.WindowWidth = NormalizeImportedValue(nameof(AppSettings.WindowWidth), importData.WindowWidth, 800, 7680, 1200);
-                settings.WindowHeight = NormalizeImportedValue(nameof(AppSettings.WindowHeight), importData.WindowHeight, 600, 4320, 700);
-                settings.DefaultOperationType = NormalizeImportedEnum<OperationType>(nameof(AppSettings.DefaultOperationType), importData.DefaultOperationType, (int)OperationType.Expense);
-                settings.DefaultPaymentType = NormalizeImportedEnum<PaymentType>(nameof(AppSettings.DefaultPaymentType), importData.DefaultPaymentType, 1);
-                settings.InitialBalance = NormalizeImportedNonNegative(nameof(AppSettings.InitialBalance), importData.InitialBalance);
-                settings.CreditCardLimit = NormalizeImportedNonNegative(nameof(AppSettings.CreditCardLimit), importData.CreditCardLimit);
-                settings.CreditCardCurrentDebt = NormalizeImportedNonNegative(nameof(AppSettings.CreditCardCurrentDebt), importData.CreditCardCurrentDebt);
-                settings.CreditCardInterestRate = NormalizeImportedNonNegative(nameof(AppSettings.CreditCardInterestRate), importData.CreditCardInterestRate);
-                settings.CreditCardPaymentDay = NormalizeImportedValue(nameof(AppSettings.CreditCardPaymentDay), importData.CreditCardPaymentDay, 1, 31, 10);
-                settings.CreditCardLastPaymentDate = importData.CreditCardLastPaymentDate;
-                settings.CreditCardMinimumPaymentPercent = NormalizeImportedValue(nameof(AppSettings.CreditCardMinimumPaymentPercent), importData.CreditCardMinimumPaymentPercent, 0m, 100m, 5m);
-
-                await SaveSettingsAsync(settings);
+                await SaveSettingsAsync(settings).ConfigureAwait(false);
                 _log.Information("Настройки импортированы из {FilePath}", filePath);
                 return true;
             }
@@ -425,6 +443,23 @@ namespace AutoKassa.Services
                 _log.Error(ex, "Ошибка импорта настроек из {FilePath}", filePath);
                 return false;
             }
+        }
+
+        private static async Task<string?> GetCategoryNameAsync(AppDbContext context, int? categoryId) =>
+            categoryId == null
+                ? null
+                : await context.Categories.Where(c => c.Id == categoryId).Select(c => c.Name).SingleOrDefaultAsync().ConfigureAwait(false);
+
+        private static async Task<int?> ResolveCategoryIdAsync(AppDbContext context, string name, OperationType type)
+        {
+            var categoryId = await context.Categories
+                .Where(c => c.Name == name && c.Type == type && c.IsActive)
+                .Select(c => (int?)c.Id)
+                .SingleOrDefaultAsync()
+                .ConfigureAwait(false);
+            if (categoryId == null)
+                _log.Warning("Импорт настроек: категория {CategoryName} типа {CategoryType} не найдена", name, type);
+            return categoryId;
         }
 
         /// <summary>
@@ -472,10 +507,10 @@ namespace AutoKassa.Services
         /// </summary>
         private static decimal NormalizeImportedNonNegative(string fieldName, decimal value)
         {
-            if (value >= 0m)
+            if (value >= 0m && value <= FinancialLimits.MaxAmount)
                 return value;
 
-            _log.Warning("Импорт настроек: {Field}={Value} не может быть отрицательным, заменено на 0", fieldName, value);
+            _log.Warning("Импорт настроек: {Field}={Value} вне диапазона 0..{Max}, заменено на 0", fieldName, value, FinancialLimits.MaxAmount);
             return 0m;
         }
 
@@ -610,12 +645,9 @@ namespace AutoKassa.Services
                 await Task.Run(() => File.Copy(backupFilePath, dbPath, overwrite: true), ct);
                 ct.ThrowIfCancellationRequested();
 
-                // Восстановленная копия может иметь устаревшую схему (например, отсутствуют столбцы кредитной карты).
-                // Применяем pending-миграции, чтобы схема соответствовала текущей версии приложения.
-                await using (var context = _contextFactory.CreateDbContext())
-                {
-                    await context.Database.MigrateAsync();
-                }
+                // Восстановленная копия может иметь устаревшую схему и non-WAL журнал.
+                // Используем тот же путь миграции и настройки журнала, что при запуске.
+                await MigrateAsync(_contextFactory, ct).ConfigureAwait(false);
 
                 // Перезагружаем настройки из восстановленной и обновлённой БД
                 await _settingsLock.WaitAsync().ConfigureAwait(false);
@@ -623,7 +655,7 @@ namespace AutoKassa.Services
                 {
                     _cachedSettings = null;
                     using var settingsContext = _contextFactory.CreateDbContext();
-                    _cachedSettings = await settingsContext.AppSettings.FirstOrDefaultAsync().ConfigureAwait(false) ?? CreateDefaultSettings();
+                    _cachedSettings = await settingsContext.AppSettings.FirstOrDefaultAsync(s => s.Id == 1).ConfigureAwait(false) ?? CreateDefaultSettings();
                 }
                 finally
                 {
@@ -650,14 +682,20 @@ namespace AutoKassa.Services
             try
             {
                 var fullPath = Path.GetFullPath(path);
-                var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                var appDir = AppDomain.CurrentDomain.BaseDirectory;
-                if (!fullPath.StartsWith(userProfile, StringComparison.OrdinalIgnoreCase)
-                    && !fullPath.StartsWith(appDir, StringComparison.OrdinalIgnoreCase))
-                    return null;
-                return fullPath;
+                var userProfile = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+                var appDir = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory);
+                return IsWithinDirectory(fullPath, userProfile) || IsWithinDirectory(fullPath, appDir) ? fullPath : null;
             }
             catch { return null; }
+        }
+
+        private static bool IsWithinDirectory(string path, string directory)
+        {
+            var relative = Path.GetRelativePath(directory, path);
+            return relative == "."
+                || (!relative.Equals("..", StringComparison.Ordinal)
+                    && !relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                    && !Path.IsPathRooted(relative));
         }
 
         /// <summary>
@@ -681,14 +719,8 @@ namespace AutoKassa.Services
         /// <summary>
         /// Зафиксировать дату последней успешной облачной выгрузки (UTC).
         /// </summary>
-        public async Task SetYandexDiskLastBackupUtcAsync(DateTime? value, CancellationToken ct = default)
-        {
-            ct.ThrowIfCancellationRequested();
-
-            var settings = GetSettings();
-            settings.YandexDiskLastBackupUtc = value;
-            await SaveSettingsAsync(settings).ConfigureAwait(false);
-        }
+        public Task SetYandexDiskLastBackupUtcAsync(DateTime? value, CancellationToken ct = default) =>
+            UpdateSettingsAsync(settings => settings.YandexDiskLastBackupUtc = value, ct);
 
         /// <summary>
         /// Получить дату последнего резервного копирования (async)
@@ -774,6 +806,48 @@ namespace AutoKassa.Services
             }
         }
 
+        private static AppSettings CloneSettings(AppSettings source) => new()
+        {
+            Id = source.Id,
+            Version = source.Version,
+            PasswordHash = source.PasswordHash,
+            SecurityQuestionId = source.SecurityQuestionId,
+            SecurityAnswerHash = source.SecurityAnswerHash,
+            CustomSecurityQuestion = source.CustomSecurityQuestion,
+            AutoLockTimeout = source.AutoLockTimeout,
+            AutoLockEnabled = source.AutoLockEnabled,
+            Theme = source.Theme,
+            DefaultPeriodFilter = source.DefaultPeriodFilter,
+            ShowNotifications = source.ShowNotifications,
+            ShowOperationsInSidebar = source.ShowOperationsInSidebar,
+            DefaultPageSize = source.DefaultPageSize,
+            ConfirmDelete = source.ConfirmDelete,
+            AutoGenerateReports = source.AutoGenerateReports,
+            BackupEnabled = source.BackupEnabled,
+            AutoBackupDays = source.AutoBackupDays,
+            BackupFrequency = source.BackupFrequency,
+            BackupKeepCount = source.BackupKeepCount,
+            BackupPath = source.BackupPath,
+            YandexDiskBackupEnabled = source.YandexDiskBackupEnabled,
+            YandexDiskLastBackupUtc = source.YandexDiskLastBackupUtc,
+            RequirePasswordOnStartup = source.RequirePasswordOnStartup,
+            PasswordExpireDays = source.PasswordExpireDays,
+            Language = source.Language,
+            WindowWidth = source.WindowWidth,
+            WindowHeight = source.WindowHeight,
+            DefaultOperationType = source.DefaultOperationType,
+            DefaultIncomeCategoryId = source.DefaultIncomeCategoryId,
+            DefaultExpenseCategoryId = source.DefaultExpenseCategoryId,
+            DefaultPaymentType = source.DefaultPaymentType,
+            InitialBalance = source.InitialBalance,
+            CreditCardLimit = source.CreditCardLimit,
+            CreditCardCurrentDebt = source.CreditCardCurrentDebt,
+            CreditCardInterestRate = source.CreditCardInterestRate,
+            CreditCardPaymentDay = source.CreditCardPaymentDay,
+            CreditCardLastPaymentDate = source.CreditCardLastPaymentDate,
+            CreditCardMinimumPaymentPercent = source.CreditCardMinimumPaymentPercent
+        };
+
         /// <summary>
         /// Создать настройки по умолчанию
         /// </summary>
@@ -826,35 +900,23 @@ namespace AutoKassa.Services
     /// </summary>
     public class SettingsExportData
     {
-        public int AutoLockTimeout { get; set; }
-        public bool AutoLockEnabled { get; set; }
-        public string? Theme { get; set; }
+        public int SchemaVersion { get; set; }
+        public int? AutoLockTimeout { get; set; }
+        public bool? AutoLockEnabled { get; set; }
         public string? DefaultPeriodFilter { get; set; }
-        public bool ShowNotifications { get; set; }
-        public bool ShowOperationsInSidebar { get; set; }
-        public int DefaultPageSize { get; set; }
-        public bool ConfirmDelete { get; set; }
-        public bool AutoGenerateReports { get; set; }
-        public bool BackupEnabled { get; set; }
-        public int AutoBackupDays { get; set; }
-        public string? BackupFrequency { get; set; }
-        public int BackupKeepCount { get; set; }
+        public int? DefaultPageSize { get; set; }
+        public bool? AutoGenerateReports { get; set; }
+        public bool? BackupEnabled { get; set; }
+        public int? AutoBackupDays { get; set; }
+        public int? BackupKeepCount { get; set; }
         public string? BackupPath { get; set; }
-        public bool YandexDiskBackupEnabled { get; set; }
-        public bool RequirePasswordOnStartup { get; set; }
-        public int PasswordExpireDays { get; set; }
-        public string? Language { get; set; }
-        public double WindowWidth { get; set; }
-        public double WindowHeight { get; set; }
-        public int DefaultOperationType { get; set; }
-        public int DefaultPaymentType { get; set; }
-        public decimal InitialBalance { get; set; }
-        public decimal CreditCardLimit { get; set; }
-        public decimal CreditCardCurrentDebt { get; set; }
-        public decimal CreditCardInterestRate { get; set; }
-        public int CreditCardPaymentDay { get; set; }
-        public DateTime? CreditCardLastPaymentDate { get; set; }
-        public decimal CreditCardMinimumPaymentPercent { get; set; }
+        public bool? YandexDiskBackupEnabled { get; set; }
+        public bool? RequirePasswordOnStartup { get; set; }
+        public int? DefaultOperationType { get; set; }
+        public int? DefaultPaymentType { get; set; }
+        public decimal? InitialBalance { get; set; }
+        public string? DefaultIncomeCategory { get; set; }
+        public string? DefaultExpenseCategory { get; set; }
         public DateTime ExportDate { get; set; }
     }
 }

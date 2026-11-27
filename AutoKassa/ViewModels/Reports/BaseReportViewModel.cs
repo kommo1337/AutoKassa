@@ -38,21 +38,24 @@ namespace AutoKassa.ViewModels.Reports
             _initialized = false;
         }
         private bool _suppressRefresh;
+        private bool _autoGenerateReports;
         private string _activePeriodPreset;
 
         private DispatcherTimer _refreshTimer;
         private static readonly TimeSpan DebounceInterval = TimeSpan.FromMilliseconds(50);
 
-        protected BaseReportViewModel(IDialogService dialogService, IToastNotificationService toastService)
+        protected BaseReportViewModel(IDialogService dialogService, IToastNotificationService toastService, ISettingsService settingsService)
         {
             _dialogService = dialogService;
             _toastService = toastService;
             Modal = new ModalViewModel();
 
-            // По умолчанию — текущий месяц (через поля, чтобы не триггерить AutoRefresh)
-            _dateFrom = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
-            _dateTo = DateTime.Now.Date;
-            _activePeriodPreset = "Month";
+            var settings = settingsService.GetSettings();
+            _autoGenerateReports = settings.AutoGenerateReports;
+            _activePeriodPreset = settings.DefaultPeriodFilter is "Today" or "Week" or "Month" or "Quarter" or "Year"
+                ? settings.DefaultPeriodFilter
+                : "Month";
+            (_dateFrom, _dateTo) = PeriodHelper.GetDateRange(_activePeriodPreset);
 
             // Команды
             GenerateCommand = new AsyncRelayCommand(GenerateReportAsync);
@@ -91,7 +94,7 @@ namespace AutoKassa.ViewModels.Reports
         public virtual Task InitializeAsync()
         {
             _initialized = true;
-            return GenerateReportAsync();
+            return _autoGenerateReports ? GenerateReportAsync() : Task.CompletedTask;
         }
 
         /// <summary>
@@ -101,7 +104,7 @@ namespace AutoKassa.ViewModels.Reports
         /// </summary>
         protected void AutoRefresh()
         {
-            if (_initialized && !_suppressRefresh)
+            if (_autoGenerateReports && _initialized && !_suppressRefresh)
             {
                 if (_refreshTimer == null)
                 {
@@ -119,10 +122,6 @@ namespace AutoKassa.ViewModels.Reports
         private void OnRefreshTimerTick(object? sender, EventArgs e)
         {
             _refreshTimer?.Stop();
-            var newCts = new CancellationTokenSource();
-            var oldCts = Interlocked.Exchange(ref _cts, newCts);
-            oldCts?.Cancel();
-            oldCts?.Dispose();
             RunAsync(GenerateReportAsync);
         }
 
@@ -297,7 +296,10 @@ namespace AutoKassa.ViewModels.Reports
 
         protected async Task GenerateReportAsync()
         {
-            var cts = Interlocked.CompareExchange(ref _cts, null, null) ?? new CancellationTokenSource();
+            var cts = new CancellationTokenSource();
+            var oldCts = Interlocked.Exchange(ref _cts, cts);
+            oldCts?.Cancel();
+            oldCts?.Dispose();
             var ct = cts.Token;
 
             try
@@ -305,6 +307,7 @@ namespace AutoKassa.ViewModels.Reports
                 IsLoading = true;
 
                 await LoadDataAsync(ct);
+                ct.ThrowIfCancellationRequested();
 
                 HasData = CheckHasData();
             }
@@ -314,13 +317,17 @@ namespace AutoKassa.ViewModels.Reports
             }
             catch (Exception ex)
             {
-                Serilog.Log.Error(ex, "Ошибка формирования отчёта");
-                _toastService.ShowError("Не удалось сформировать отчёт");
-                HasData = false;
+                if (ReferenceEquals(_cts, cts))
+                {
+                    Serilog.Log.Error(ex, "Ошибка формирования отчёта");
+                    _toastService.ShowError("Не удалось сформировать отчёт");
+                    HasData = false;
+                }
             }
             finally
             {
-                IsLoading = false;
+                if (ReferenceEquals(_cts, cts))
+                    IsLoading = false;
             }
         }
 
@@ -362,6 +369,7 @@ namespace AutoKassa.ViewModels.Reports
             {
                 if (!FileLauncher.OpenExportedFile(filePath))
                     _toastService.ShowError("Не удалось открыть файл. Проверьте, что файл существует и имеет допустимый формат.");
+                return Task.CompletedTask;
             });
         }
 

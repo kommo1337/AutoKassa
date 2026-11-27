@@ -37,7 +37,8 @@ namespace AutoKassa.ViewModels.Reports
             IToastNotificationService toastService,
             ITransactionService transactionService,
             IDataChangeService dataChangeService,
-            ITransactionEditViewModelFactory transactionEditViewModelFactory) : base(dialogService, toastService)
+            ITransactionEditViewModelFactory transactionEditViewModelFactory,
+            ISettingsService settingsService) : base(dialogService, toastService, settingsService)
         {
             _reportService = reportService;
             _exportService = exportService;
@@ -147,7 +148,10 @@ namespace AutoKassa.ViewModels.Reports
 
         protected override async Task LoadDataAsync(CancellationToken ct = default)
         {
-            Report = await _reportService.GenerateCategoryReportAsync(DateFrom, DateTo, SelectedOperationType, SelectedPaymentType, ct);
+            var report = await _reportService.GenerateCategoryReportAsync(DateFrom, DateTo, SelectedOperationType, SelectedPaymentType, ct);
+            ct.ThrowIfCancellationRequested();
+
+            Report = report;
             UpdateChart();
             BuildExpandableItems();
         }
@@ -216,6 +220,7 @@ namespace AutoKassa.ViewModels.Reports
             {
                 await _transactionService.DeleteAsync(deletedId);
                 await GenerateReportAsync();
+                _dataChangeService.NotifyDataChanged();
 
                 _toastService.ShowDeleteWithUndo(
                     "Операция удалена",
@@ -223,6 +228,7 @@ namespace AutoKassa.ViewModels.Reports
                     {
                         await _transactionService.RestoreAsync(deletedId);
                         await GenerateReportAsync();
+                        _dataChangeService.NotifyDataChanged();
                     });
             }
             catch (Exception ex)

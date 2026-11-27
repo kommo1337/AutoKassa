@@ -80,8 +80,8 @@ namespace AutoKassa.Services
             decimal amount,
             CancellationToken ct = default)
         {
-            if (amount <= 0)
-                throw new ArgumentException("Сумма покупки должна быть больше нуля", nameof(amount));
+            if (amount <= 0 || amount > FinancialLimits.MaxAmount)
+                throw new ArgumentException($"Сумма покупки должна быть больше нуля и не превышать {FinancialLimits.MaxAmount}", nameof(amount));
 
             var card = await context.CreditCards
                 .FindAsync(new object[] { creditCardId }, ct)
@@ -126,8 +126,8 @@ namespace AutoKassa.Services
             decimal amount,
             CancellationToken ct = default)
         {
-            if (amount <= 0)
-                throw new ArgumentException("Сумма погашения должна быть больше нуля", nameof(amount));
+            if (amount <= 0 || amount > FinancialLimits.MaxAmount)
+                throw new ArgumentException($"Сумма погашения должна быть больше нуля и не превышать {FinancialLimits.MaxAmount}", nameof(amount));
 
             var transaction = await context.Transactions
                 .FindAsync(new object[] { transactionId }, ct)

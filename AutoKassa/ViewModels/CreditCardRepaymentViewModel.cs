@@ -172,7 +172,7 @@ namespace AutoKassa.ViewModels
             ClearErrors(nameof(Amount));
             ClearErrors(nameof(Date));
             ClearErrors(nameof(Description));
-            AmountText = CurrentDebt > 0 ? CurrentDebt.ToString("N2", CultureInfo.CurrentCulture) : "";
+            AmountText = string.Empty;
         }
 
         private void Cancel()
@@ -184,6 +184,8 @@ namespace AutoKassa.ViewModels
         {
             if (_amount <= 0)
                 SetErrors(nameof(Amount), new[] { "Сумма должна быть больше 0" });
+            else if (_amount > FinancialLimits.MaxAmount)
+                SetErrors(nameof(Amount), new[] { $"Сумма не может превышать {FinancialLimits.MaxAmount}" });
             else if (_amount > _currentDebt)
                 SetErrors(nameof(Amount), new[] { $"Сумма не может превышать текущий долг ({_currentDebt:N2})" });
             else

@@ -1004,6 +1004,7 @@
                                         CornerRadius="9" Padding="6,5" Margin="0,0,6,0">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBox Text="{Binding AmountFromText, UpdateSourceTrigger=PropertyChanged}"
+                                                 PreviewTextInput="InlineAmount_PreviewTextInput"
                                                  FontSize="12" Width="55"
                                                  Background="Transparent" BorderThickness="0"
                                                  VerticalContentAlignment="Center" Foreground="#344054">
@@ -1040,6 +1041,7 @@
                                         <TextBlock Text="–" Foreground="#D0D5DD" FontSize="11"
                                                    VerticalAlignment="Center" Margin="3,0"/>
                                         <TextBox Text="{Binding AmountToText, UpdateSourceTrigger=PropertyChanged}"
+                                                 PreviewTextInput="InlineAmount_PreviewTextInput"
                                                  FontSize="12" Width="55"
                                                  Background="Transparent" BorderThickness="0"
                                                  VerticalContentAlignment="Center" Foreground="#344054">

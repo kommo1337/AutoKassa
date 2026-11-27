@@ -26,6 +26,7 @@ namespace AutoKassa.Services.Backup
         /// Вызывается при выходе из приложения до освобождения DI.
         /// </summary>
         /// <param name="timeout">Максимальное время ожидания; null — дефолт 10 секунд.</param>
-        Task StopAsync(TimeSpan? timeout = null);
+        /// <returns>true, если все фоновые задачи завершены и DI можно освободить; иначе false.</returns>
+        Task<bool> StopAsync(TimeSpan? timeout = null);
     }
 }

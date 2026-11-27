@@ -22,8 +22,9 @@ namespace AutoKassa.ViewModels.Reports
         TransactionDetailReportViewModel CreateTransactionDetailReportViewModel();
 
         /// <summary>
-        /// Создать ViewModel отчёта по долгам.
+        /// Создать ViewModel отчёта по долгам без операций управления долгами.
         /// </summary>
         DebtReportViewModel CreateDebtReportViewModel();
+
     }
 }

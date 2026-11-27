@@ -119,6 +119,12 @@
                     <Trigger Property="IsPressed" Value="True">
                         <Setter Property="Opacity" Value="0.75"/>
                     </Trigger>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Background" Value="#D1D5DB"/>
+                        <Setter Property="Foreground" Value="#667085"/>
+                        <Setter Property="Opacity" Value="1"/>
+                        <Setter Property="Cursor" Value="Arrow"/>
+                    </Trigger>
                 </Style.Triggers>
             </Style>
 
@@ -266,6 +272,7 @@
             <!-- ========== ГЛОБАЛЬНЫЕ СТИЛИ ========== -->
 
             <Style TargetType="ComboBox">
+                <Setter Property="Validation.ErrorTemplate" Value="{x:Null}"/>
                 <Setter Property="Background" Value="White"/>
                 <Setter Property="BorderBrush" Value="{StaticResource BorderLightBrush}"/>
                 <Setter Property="BorderThickness" Value="1"/>
@@ -377,6 +384,7 @@
             </Style>
 
             <Style TargetType="TextBox">
+                <Setter Property="Validation.ErrorTemplate" Value="{x:Null}"/>
                 <Setter Property="Background" Value="White"/>
                 <Setter Property="BorderBrush" Value="{StaticResource BorderLightBrush}"/>
                 <Setter Property="BorderThickness" Value="1"/>
@@ -648,6 +656,7 @@
 
             <!-- DatePickerTextBox: прозрачный, без рамки — визуал берёт на себя DatePicker border -->
             <Style TargetType="DatePickerTextBox">
+                <Setter Property="Validation.ErrorTemplate" Value="{x:Null}"/>
                 <Setter Property="Background" Value="Transparent"/>
                 <Setter Property="BorderThickness" Value="0"/>
                 <Setter Property="Padding" Value="0"/>
@@ -684,6 +693,7 @@
 
             <!-- DatePicker: полный template — убирает стандартную иконку "15" -->
             <Style TargetType="DatePicker">
+                <Setter Property="Validation.ErrorTemplate" Value="{x:Null}"/>
                 <Setter Property="Background" Value="White"/>
                 <Setter Property="BorderBrush" Value="{StaticResource BorderLightBrush}"/>
                 <Setter Property="BorderThickness" Value="1"/>
@@ -747,6 +757,10 @@
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
+            </Style>
+
+            <Style TargetType="PasswordBox">
+                <Setter Property="Validation.ErrorTemplate" Value="{x:Null}"/>
             </Style>
 
         </ResourceDictionary>

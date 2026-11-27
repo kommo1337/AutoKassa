@@ -44,12 +44,12 @@ namespace AutoKassa.ViewModels
 
             foreach (var cat in all.Where(c => c.Type == OperationType.Income))
             {
-                IncomeCategories.Add(new CategoryItemViewModel(cat, _categoryService, RemoveCategory));
+                IncomeCategories.Add(new CategoryItemViewModel(cat, _categoryService, RemoveCategory, _toastService));
             }
 
             foreach (var cat in all.Where(c => c.Type == OperationType.Expense))
             {
-                ExpenseCategories.Add(new CategoryItemViewModel(cat, _categoryService, RemoveCategory));
+                ExpenseCategories.Add(new CategoryItemViewModel(cat, _categoryService, RemoveCategory, _toastService));
             }
         }
 
@@ -68,11 +68,24 @@ namespace AutoKassa.ViewModels
                 IsSystem = false
             };
 
-            await _categoryService.AddAsync(category);
+            try
+            {
+                await _categoryService.AddAsync(category);
 
-            var item = new CategoryItemViewModel(category, _categoryService, RemoveCategory);
-            collection.Add(item);
-            item.IsRenaming = true;
+                var item = new CategoryItemViewModel(category, _categoryService, RemoveCategory, _toastService);
+                collection.Add(item);
+                item.IsRenaming = true;
+            }
+            catch (InvalidOperationException ex)
+            {
+                // Бизнес-правило из сервиса — текст уже понятен пользователю
+                _toastService.ShowError(ex.Message);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Ошибка добавления категории");
+                _toastService.ShowError("Не удалось добавить категорию");
+            }
         }
 
         public async Task MoveCategoryAsync(CategoryItemViewModel source, CategoryItemViewModel target, OperationType type)
@@ -83,8 +96,8 @@ namespace AutoKassa.ViewModels
             var newIndex = collection.IndexOf(target);
             if (oldIndex < 0 || newIndex < 0 || oldIndex == newIndex) return;
 
+            var previousOrder = collection.ToDictionary(c => c.Model.Id, c => c.Model.SortOrder);
             collection.Move(oldIndex, newIndex);
-
             var updates = new List<(int Id, int SortOrder)>();
             for (int i = 0; i < collection.Count; i++)
             {
@@ -92,7 +105,18 @@ namespace AutoKassa.ViewModels
                 updates.Add((collection[i].Model.Id, i + 1));
             }
 
-            await _categoryService.ReorderAsync(updates);
+            try
+            {
+                await _categoryService.ReorderAsync(updates);
+            }
+            catch (Exception ex)
+            {
+                collection.Move(newIndex, oldIndex);
+                foreach (var item in collection)
+                    item.Model.SortOrder = previousOrder[item.Model.Id];
+                Serilog.Log.Error(ex, "Ошибка изменения порядка категорий");
+                _toastService.ShowError("Не удалось изменить порядок категорий");
+            }
         }
 
         private void RemoveCategory(CategoryItemViewModel item)
@@ -102,45 +126,71 @@ namespace AutoKassa.ViewModels
 
         private async Task RemoveCategoryAsync(CategoryItemViewModel item)
         {
-            var collection = item.Model.Type == OperationType.Income ? IncomeCategories : ExpenseCategories;
-            var operationCount = await _categoryService.GetOperationCountAsync(item.Model.Id);
-
-            if (operationCount > 0)
+            try
             {
-                await _categoryService.DeactivateAsync(item.Model.Id);
-                collection.Remove(item);
-                _toastService.ShowDeleteWithUndo(
-                    $"Категория \u00ab{item.Model.Name}\u00bb скрыта (есть операции)",
-                    async () =>
-                    {
-                        item.Model.IsActive = true;
-                        await _categoryService.UpdateAsync(item.Model);
-                        await LoadAsync();
-                    });
-            }
-            else
-            {
-                var snapshot = new Category
-                {
-                    Name = item.Model.Name,
-                    Type = item.Model.Type,
-                    Color = item.Model.Color,
-                    SortOrder = item.Model.SortOrder,
-                    IsSystem = item.Model.IsSystem
-                };
+                var collection = item.Model.Type == OperationType.Income ? IncomeCategories : ExpenseCategories;
+                var operationCount = await _categoryService.GetOperationCountAsync(item.Model.Id);
 
-                var deleted = await _categoryService.DeleteAsync(item.Model.Id);
-                if (deleted)
+                if (operationCount > 0)
                 {
+                    await _categoryService.DeactivateAsync(item.Model.Id);
                     collection.Remove(item);
                     _toastService.ShowDeleteWithUndo(
-                        $"Категория \u00ab{snapshot.Name}\u00bb удалена",
+                        $"Категория \u00ab{item.Model.Name}\u00bb скрыта (есть операции)",
                         async () =>
                         {
-                            await _categoryService.AddAsync(snapshot);
+                            item.Model.IsActive = true;
+                            await _categoryService.UpdateAsync(item.Model);
                             await LoadAsync();
                         });
                 }
+                else
+                {
+                    var snapshot = new Category
+                    {
+                        Name = item.Model.Name,
+                        Type = item.Model.Type,
+                        Color = item.Model.Color,
+                        SortOrder = item.Model.SortOrder,
+                        IsSystem = item.Model.IsSystem
+                    };
+
+                    var deleted = await _categoryService.DeleteAsync(item.Model.Id);
+                    if (deleted)
+                    {
+                        collection.Remove(item);
+                        _toastService.ShowDeleteWithUndo(
+                            $"Категория \u00ab{snapshot.Name}\u00bb удалена",
+                            async () =>
+                            {
+                                await _categoryService.AddAsync(snapshot);
+                                await LoadAsync();
+                            });
+                    }
+                    else
+                    {
+                        await _categoryService.DeactivateAsync(item.Model.Id);
+                        collection.Remove(item);
+                        _toastService.ShowDeleteWithUndo(
+                            $"Категория \u00ab{item.Model.Name}\u00bb скрыта (есть операции)",
+                            async () =>
+                            {
+                                item.Model.IsActive = true;
+                                await _categoryService.UpdateAsync(item.Model);
+                                await LoadAsync();
+                            });
+                    }
+                }
+            }
+            catch (InvalidOperationException ex)
+            {
+                // Бизнес-правило из сервиса — текст уже понятен пользователю
+                _toastService.ShowError(ex.Message);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Ошибка удаления категории {CategoryId}", item.Model.Id);
+                _toastService.ShowError("Не удалось удалить категорию");
             }
         }
     }

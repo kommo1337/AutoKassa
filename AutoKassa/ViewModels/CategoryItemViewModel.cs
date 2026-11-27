@@ -9,6 +9,7 @@ namespace AutoKassa.ViewModels
     public class CategoryItemViewModel : ViewModelBase
     {
         private readonly ICategoryService _categoryService;
+        private readonly IToastNotificationService _toastService;
         private string _name;
         private string _color;
         private bool _isRenaming;
@@ -22,10 +23,15 @@ namespace AutoKassa.ViewModels
             "#10b981", "#3b82f6"
         };
 
-        public CategoryItemViewModel(Category model, ICategoryService categoryService, Action<CategoryItemViewModel> onDelete)
+        public CategoryItemViewModel(
+            Category model,
+            ICategoryService categoryService,
+            Action<CategoryItemViewModel> onDelete,
+            IToastNotificationService toastService)
         {
             Model = model;
             _categoryService = categoryService;
+            _toastService = toastService;
             _name = model.Name;
             _color = model.Color;
 
@@ -69,6 +75,8 @@ namespace AutoKassa.ViewModels
 
         public bool IsSystem => Model.IsSystem;
         public bool IsActive => Model.IsActive;
+        public bool CanRename => !IsSystem;
+        public bool CanDelete => !IsSystem;
 
         public ICommand StartRenameCommand { get; }
         public ICommand CommitRenameCommand { get; }
@@ -79,26 +87,48 @@ namespace AutoKassa.ViewModels
 
         private void StartRename()
         {
+            if (!CanRename) return;
             _originalName = Name;
             IsRenaming = true;
         }
 
         private async Task CommitRenameAsync()
         {
-            IsRenaming = false;
             var trimmed = Name?.Trim();
             if (string.IsNullOrEmpty(trimmed) || HasErrors)
             {
                 Name = _originalName;
+                IsRenaming = false;
                 ClearErrors(nameof(Name));
                 return;
             }
 
-            Name = trimmed;
-            if (trimmed != _originalName)
+            if (trimmed == _originalName)
             {
-                Model.Name = trimmed;
+                IsRenaming = false;
+                return;
+            }
+
+            Name = trimmed;
+            Model.Name = trimmed;
+            try
+            {
                 await _categoryService.UpdateAsync(Model);
+                IsRenaming = false;
+            }
+            catch (InvalidOperationException ex)
+            {
+                // Бизнес-правило из сервиса — текст уже понятен пользователю
+                Name = _originalName;
+                Model.Name = _originalName;
+                _toastService.ShowError(ex.Message);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Ошибка переименования категории {CategoryId}", Model.Id);
+                Name = _originalName;
+                Model.Name = _originalName;
+                _toastService.ShowError("Не удалось переименовать категорию");
             }
         }
 
@@ -121,10 +151,29 @@ namespace AutoKassa.ViewModels
         private async Task SelectColorAsync(string hex)
         {
             if (string.IsNullOrEmpty(hex)) return;
+
+            var previousColor = Color;
             Color = hex;
             Model.Color = hex;
             IsColorPickerOpen = false;
-            await _categoryService.UpdateAsync(Model);
+            try
+            {
+                await _categoryService.UpdateAsync(Model);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // Бизнес-правило из сервиса — текст уже понятен пользователю
+                Color = previousColor;
+                Model.Color = previousColor;
+                _toastService.ShowError(ex.Message);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Ошибка изменения цвета категории {CategoryId}", Model.Id);
+                Color = previousColor;
+                Model.Color = previousColor;
+                _toastService.ShowError("Не удалось изменить цвет категории");
+            }
         }
     }
 }

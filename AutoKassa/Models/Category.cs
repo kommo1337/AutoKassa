@@ -1,4 +1,4 @@
-﻿using AutoKassa.Models.Enums;
+using AutoKassa.Models.Enums;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
@@ -44,8 +44,9 @@ namespace AutoKassa.Models
         /// <summary>
         /// Цвет категории в формате HEX (например, #6366f1)
         /// </summary>
+        [Required]
         [MaxLength(7)]
-        public string Color { get; set; }
+        public string Color { get; set; } = string.Empty;
 
         /// <summary>
         /// Порядок сортировки

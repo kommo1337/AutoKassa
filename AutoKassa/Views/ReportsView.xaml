@@ -86,7 +86,7 @@
                                 </Button.Style>
                             </Button>
 
-                            <!-- Долги -->
+                            <!-- Долги: только просмотр и экспорт -->
                             <Button Content="Долги"
                                     Command="{Binding ShowDebtReportCommand}">
                                 <Button.Style>
@@ -156,9 +156,6 @@
                         <ContentControl.Resources>
                             <DataTemplate DataType="{x:Type vm:TransactionEditViewModel}">
                                 <views:TransactionEditView/>
-                            </DataTemplate>
-                            <DataTemplate DataType="{x:Type vm:DebtRepaymentViewModel}">
-                                <views:DebtRepaymentView/>
                             </DataTemplate>
                         </ContentControl.Resources>
                     </ContentControl>

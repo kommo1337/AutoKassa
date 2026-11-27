@@ -936,7 +936,7 @@ namespace AutoKassa.Services
                                 .Text(item.CounterpartyName);
 
                             table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(5)
-                                .Text(item.CounterpartyType.ToString());
+                                .Text(GetCounterpartyTypeText(item.CounterpartyType));
 
                             table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(5)
                                 .Text(item.CategoryName);
@@ -951,7 +951,7 @@ namespace AutoKassa.Services
                                 .AlignRight().Text($"{item.RemainingAmount:N2}");
 
                             table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(5)
-                                .Text(item.Status.ToString());
+                                .Text(GetDebtStatusText(item.Status));
 
                             table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(5)
                                 .Text(item.Description ?? "");
@@ -1032,12 +1032,12 @@ namespace AutoKassa.Services
                             {
                                 i.Date.ToString("dd.MM.yyyy"),
                                 i.CounterpartyName,
-                                i.CounterpartyType.ToString(),
+                                GetCounterpartyTypeText(i.CounterpartyType),
                                 i.CategoryName,
                                 i.Amount,
                                 i.RepaidAmount,
                                 i.RemainingAmount,
-                                i.Status.ToString(),
+                                GetDebtStatusText(i.Status),
                                 i.Description ?? ""
                             })
                             .ToList();
@@ -1074,6 +1074,24 @@ namespace AutoKassa.Services
                 }
             });
         }
+
+        private static string GetCounterpartyTypeText(CounterpartyType type) => type switch
+        {
+            CounterpartyType.Client => "Клиент",
+            CounterpartyType.Branch => "Филиал",
+            CounterpartyType.Supplier => "Поставщик",
+            CounterpartyType.Other => "Прочее",
+            _ => "Неизвестно"
+        };
+
+        private static string GetDebtStatusText(DebtStatus status) => status switch
+        {
+            DebtStatus.NotDebt => "—",
+            DebtStatus.Active => "Активен",
+            DebtStatus.Repaid => "Погашён",
+            DebtStatus.WrittenOff => "Списан",
+            _ => "Неизвестно"
+        };
 
         #endregion
     }

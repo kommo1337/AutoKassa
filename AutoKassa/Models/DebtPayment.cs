@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace AutoKassa.Models
@@ -45,5 +45,11 @@ namespace AutoKassa.Models
         [Required]
         [Column(TypeName = "decimal(18,2)")]
         public decimal Amount { get; set; }
+
+        /// <summary>
+        /// Погашение помечено удалённым вместе с родительским долгом, а не самостоятельно.
+        /// </summary>
+        [Required]
+        public bool IsDeletedWithDebt { get; set; }
     }
 }

@@ -1,4 +1,4 @@
-﻿using AutoKassa.Models.Enums;
+using AutoKassa.Models.Enums;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
@@ -17,6 +17,9 @@ namespace AutoKassa.Models
         /// </summary>
         [Key]
         public int Id { get; set; }
+
+        [ConcurrencyCheck]
+        public int Version { get; set; }
 
         /// <summary>
         /// Название контрагента
@@ -42,6 +45,37 @@ namespace AutoKassa.Models
         /// </summary>
         [MaxLength(500)]
         public string? Notes { get; set; }
+
+        public bool IsOrganization { get; set; }
+
+        [MaxLength(300)]
+        public string? FullName { get; set; }
+
+        [MaxLength(500)]
+        public string? Address { get; set; }
+
+        [MaxLength(20)]
+        public string? Inn { get; set; }
+
+        [MaxLength(20)]
+        public string? Ogrn { get; set; }
+
+        [MaxLength(30)]
+        public string? PassportSeriesNumber { get; set; }
+
+        [MaxLength(300)]
+        public string? PassportIssuedBy { get; set; }
+
+        public DateTime? PassportIssueDate { get; set; }
+
+        [MaxLength(20)]
+        public string? PassportDivisionCode { get; set; }
+
+        [MaxLength(200)]
+        public string? Representative { get; set; }
+
+        [MaxLength(300)]
+        public string? AuthorityBasis { get; set; }
 
         /// <summary>
         /// Признак активности контрагента

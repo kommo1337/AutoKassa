@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+using AutoKassa.Models;
+using System.Globalization;
 using System.Windows.Controls;
 
 namespace AutoKassa.Helpers.Validators
@@ -9,7 +10,7 @@ namespace AutoKassa.Helpers.Validators
     public class DecimalValidationRule : ValidationRule
     {
         public decimal MinValue { get; set; } = 0.01m;
-        public decimal MaxValue { get; set; } = 999999999m;
+        public decimal MaxValue { get; set; } = FinancialLimits.MaxAmount;
 
         public override ValidationResult Validate(object value, CultureInfo cultureInfo)
         {

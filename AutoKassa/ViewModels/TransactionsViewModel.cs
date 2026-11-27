@@ -35,6 +35,7 @@ namespace AutoKassa.ViewModels
         private readonly IToastNotificationService _toastService;
         private readonly IDataChangeService _dataChangeService;
         private readonly ITransactionEditViewModelFactory _transactionEditViewModelFactory;
+        private readonly ISettingsService _settingsService;
         private bool _isInitialized;
         private bool _needsRefresh;
 
@@ -110,7 +111,8 @@ namespace AutoKassa.ViewModels
             IDialogService dialogService,
             IToastNotificationService toastService,
             IDataChangeService dataChangeService,
-            ITransactionEditViewModelFactory transactionEditViewModelFactory)
+            ITransactionEditViewModelFactory transactionEditViewModelFactory,
+            ISettingsService settingsService)
         {
             _transactionService = transactionService;
             _transactionListService = transactionListService;
@@ -124,6 +126,13 @@ namespace AutoKassa.ViewModels
             _toastService = toastService;
             _dataChangeService = dataChangeService;
             _transactionEditViewModelFactory = transactionEditViewModelFactory;
+            _settingsService = settingsService;
+
+            var settings = _settingsService.GetSettings();
+            _pageSize = settings.DefaultPageSize;
+            _inlineType = _settingsService.GetDefaultOperationType();
+            var defaultPaymentType = (PaymentType)settings.DefaultPaymentType;
+            _inlinePaymentType = defaultPaymentType is PaymentType.Cash or PaymentType.NonCash ? defaultPaymentType : PaymentType.Cash;
 
             Transactions = new ObservableCollection<Transaction>();
             Categories = new ObservableCollection<Category>();
@@ -226,6 +235,7 @@ namespace AutoKassa.ViewModels
 
         private void OnDataChanged()
         {
+            _pageSize = _settingsService.GetSettings().DefaultPageSize;
             _needsRefresh = true;
         }
 
@@ -249,8 +259,8 @@ namespace AutoKassa.ViewModels
             set { if (SetProperty(ref _totalExpense, value)) OnPropertyChanged(nameof(TotalExpenseFormatted)); }
         }
 
-        public string TotalIncomeFormatted => $"+{TotalIncome.ToString("N0", RuCulture)} ₽";
-        public string TotalExpenseFormatted => $"−{TotalExpense.ToString("N0", RuCulture)} ₽";
+        public string TotalIncomeFormatted => $"+{TotalIncome.ToString("N2", RuCulture)} ₽";
+        public string TotalExpenseFormatted => $"−{TotalExpense.ToString("N2", RuCulture)} ₽";
 
         public bool HasTransactions => GroupedTransactions.Any();
 
@@ -433,8 +443,9 @@ namespace AutoKassa.ViewModels
             get => _amountFromText;
             set
             {
-                if (SetProperty(ref _amountFromText, value))
-                    _amountFrom = decimal.TryParse(value, NumberStyles.Any, RuCulture, out var v) ? v : (decimal?)null;
+                var numericValue = FilterNumericInput(value);
+                if (SetProperty(ref _amountFromText, numericValue))
+                    _amountFrom = decimal.TryParse(numericValue, NumberStyles.Any, RuCulture, out var v) ? v : (decimal?)null;
             }
         }
 
@@ -443,10 +454,14 @@ namespace AutoKassa.ViewModels
             get => _amountToText;
             set
             {
-                if (SetProperty(ref _amountToText, value))
-                    _amountTo = decimal.TryParse(value, NumberStyles.Any, RuCulture, out var v) ? v : (decimal?)null;
+                var numericValue = FilterNumericInput(value);
+                if (SetProperty(ref _amountToText, numericValue))
+                    _amountTo = decimal.TryParse(numericValue, NumberStyles.Any, RuCulture, out var v) ? v : (decimal?)null;
             }
         }
+
+        private static string FilterNumericInput(string? value) =>
+            new((value ?? string.Empty).Where(c => char.IsDigit(c) || c is ',' or '.').ToArray());
 
         #endregion
 
@@ -887,6 +902,7 @@ namespace AutoKassa.ViewModels
                         // Массовое восстановление одним контекстом и одной транзакцией БД
                         await _transactionService.RestoreRangeAsync(deletedIds);
                         await LoadDataAsync();
+                        _dataChangeService.NotifyDataChanged();
                     });
             }
             catch (Exception ex)
@@ -1032,6 +1048,7 @@ namespace AutoKassa.ViewModels
                     {
                         await _transactionService.RestoreAsync(deletedId);
                         await LoadDataAsync();
+                        _dataChangeService.NotifyDataChanged();
                     });
             }
             catch (Exception ex)
@@ -1068,6 +1085,7 @@ namespace AutoKassa.ViewModels
                     IsInlineOpen = false;
                     InlineAmountText = string.Empty;
                     InlineDescription = string.Empty;
+                    return Task.CompletedTask;
                 },
                 ToastType.Info);
         }

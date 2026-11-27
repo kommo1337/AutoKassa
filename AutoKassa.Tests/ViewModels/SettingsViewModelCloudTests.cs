@@ -3,7 +3,6 @@ using AutoKassa.Models.Enums;
 using AutoKassa.Services;
 using AutoKassa.Services.Backup;
 using AutoKassa.Services.Backup.YandexDisk;
-using AutoKassa.Services.CreditCards;
 using AutoKassa.Services.Settings;
 using AutoKassa.Tests.Infrastructure;
 using AutoKassa.Tests.Services.Backup;
@@ -52,7 +51,6 @@ namespace AutoKassa.Tests.ViewModels
                 new SettingsValidator(),
                 new StubBackupCoordinator(),
                 new StubAppInfoService(),
-                new StubCreditCardSettingsService(),
                 new FakeLockService(),
                 _auth,
                 _backup,
@@ -505,6 +503,17 @@ namespace AutoKassa.Tests.ViewModels
         }
 
         [Fact]
+        public async Task Reset_WakesCoordinatorForOutOfScheduleCheck()
+        {
+            await LoadAsync();
+
+            _vm.ResetCommand.Execute(null);
+            await TestWaitHelper.WaitUntilAsync(() => _coordinator.RequestCheckCallCount >= 1);
+
+            _toast.LastSuccess.Should().Be("Настройки сброшены");
+        }
+
+        [Fact]
         public async Task DiscardPendingCopyCommand_WithoutPending_IsDisabled()
         {
             await LoadAsync();
@@ -606,11 +615,6 @@ namespace AutoKassa.Tests.ViewModels
         {
             public Task<AppInfo> GetAppInfoAsync(CancellationToken ct = default)
                 => Task.FromResult(new AppInfo("1.0.0-test", "0 КБ", 0, 0, "—"));
-        }
-
-        private sealed class StubCreditCardSettingsService : ICreditCardSettingsService
-        {
-            public Task SyncFromSettingsAsync(AppSettings settings, CancellationToken ct = default) => Task.CompletedTask;
         }
 
         #endregion

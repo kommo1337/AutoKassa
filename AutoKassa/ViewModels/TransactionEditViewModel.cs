@@ -14,6 +14,7 @@ namespace AutoKassa.ViewModels
         private readonly ICreditCardService _creditCardService;
         private readonly ICounterpartyService _counterpartyService;
         private readonly IDialogService _dialogService;
+        private readonly IDataChangeService _dataChangeService;
 
         private Transaction _transaction;
         private bool _isEditMode;
@@ -68,7 +69,8 @@ namespace AutoKassa.ViewModels
             ICounterpartyService counterpartyService,
             IDialogService dialogService,
             ISettingsService settingsService,
-            IToastNotificationService toastService)
+            IToastNotificationService toastService,
+            IDataChangeService dataChangeService = null)
         {
             _transactionService = transactionService;
             _categoryService = categoryService;
@@ -77,6 +79,9 @@ namespace AutoKassa.ViewModels
             _dialogService = dialogService;
             _settingsService = settingsService;
             _toastService = toastService;
+            _dataChangeService = dataChangeService;
+            if (_dataChangeService != null)
+                _dataChangeService.DataChanged += OnDataChanged;
 
             SaveCommand = new AsyncRelayCommand(SaveAsync, CanSave);
             SaveAndAddNextCommand = new AsyncRelayCommand(SaveAndAddNextAsync, () => CanSave() && !IsEditMode);
@@ -107,6 +112,19 @@ namespace AutoKassa.ViewModels
             await LoadCreditCardsAsync();
             await LoadCounterpartiesAsync();
             _isInitialized = true;
+        }
+
+        private void OnDataChanged()
+        {
+            if (_isInitialized)
+                RunAsync(RefreshReferenceDataAsync);
+        }
+
+        private async System.Threading.Tasks.Task RefreshReferenceDataAsync()
+        {
+            await LoadCategoriesAsync(preserveSelection: true);
+            await LoadCreditCardsAsync(preserveSelection: true);
+            await LoadCounterpartiesAsync(preserveSelection: true);
         }
 
         #region Properties
@@ -442,9 +460,10 @@ namespace AutoKassa.ViewModels
             OnPropertyChanged(nameof(AmountText));
             ClearErrors(nameof(Amount));
             OnPropertyChanged(nameof(AmountError));
-            Type = OperationType.Expense;
+            Type = _settingsService.GetDefaultOperationType();
             Description = string.Empty;
-            SelectedPaymentType = PaymentType.Cash;
+            var defaultPaymentType = (PaymentType)_settingsService.GetSettings().DefaultPaymentType;
+            SelectedPaymentType = defaultPaymentType is PaymentType.Cash or PaymentType.NonCash ? defaultPaymentType : PaymentType.Cash;
             SelectedCreditCard = null;
             SelectedCounterparty = null;
             ShowAllCategories = false;
@@ -477,6 +496,7 @@ namespace AutoKassa.ViewModels
             {
                 await LoadCategoriesAsync();
                 await LoadCreditCardsAsync();
+                await LoadCounterpartiesAsync();
 
                 if (Categories != null && Categories.Count > 0)
                     SelectedCategory = Categories.FirstOrDefault(c => c.Id == transaction.CategoryId);
@@ -515,25 +535,40 @@ namespace AutoKassa.ViewModels
             || (_selectedCounterparty?.Id) != _initialCounterpartyId
             || _date != _initialDate;
 
-        private async System.Threading.Tasks.Task LoadCategoriesAsync()
+        private async System.Threading.Tasks.Task LoadCategoriesAsync(bool preserveSelection = false)
         {
             try
             {
-                // Загружаем категории обоих типов один раз — дальше переключение
-                // «Доход/Расход» фильтрует их в памяти (ApplyCategoryFilter).
-                var categories = await _categoryService.GetActiveAsync();
-                _allCategories = categories ?? new List<Category>();
+                var selectedId = preserveSelection ? SelectedCategory?.Id : null;
+                var categories = (await _categoryService.GetActiveAsync()) ?? new List<Category>();
+                if (IsEditMode && _transaction != null && categories.All(c => c.Id != _transaction.CategoryId))
+                {
+                    var original = await _categoryService.GetByIdAsync(_transaction.CategoryId);
+                    if (original != null)
+                        categories.Add(original);
+                }
+                _allCategories = categories;
 
                 var settings = await _settingsService.GetSettingsAsync();
                 _defaultIncomeCategoryId = settings.DefaultIncomeCategoryId;
                 _defaultExpenseCategoryId = settings.DefaultExpenseCategoryId;
 
-                ApplyCategoryFilter();
+                if (preserveSelection)
+                {
+                    SelectedCategory = null;
+                    ApplyCategoryFilter(allowDefault: false);
+                    SelectedCategory = Categories.FirstOrDefault(c => c.Id == selectedId);
+                }
+                else
+                {
+                    ApplyCategoryFilter();
+                }
             }
             catch (Exception ex)
             {
                 _allCategories = new List<Category>();
                 Categories = new List<Category>();
+                SelectedCategory = null;
                 Serilog.Log.Error(ex, "Ошибка загрузки категорий");
                 _dialogService.ShowError("Не удалось загрузить категории. Попробуйте ещё раз. Подробности — в файле журнала (папка logs).");
             }
@@ -542,34 +577,40 @@ namespace AutoKassa.ViewModels
         /// <summary>
         /// Фильтрует уже загруженные категории по текущему типу операции в памяти.
         /// </summary>
-        private void ApplyCategoryFilter()
+        private void ApplyCategoryFilter(bool allowDefault = true)
         {
             Categories = _allCategories.Where(c => c.Type == Type).ToList();
 
             if (SelectedCategory == null || SelectedCategory.Type != Type)
             {
-                var defaultCategoryId = Type == OperationType.Income
-                    ? _defaultIncomeCategoryId
-                    : _defaultExpenseCategoryId;
+                SelectedCategory = null;
+                if (allowDefault)
+                {
+                    var defaultCategoryId = Type == OperationType.Income
+                        ? _defaultIncomeCategoryId
+                        : _defaultExpenseCategoryId;
 
-                if (defaultCategoryId.HasValue && Categories.Count > 0)
-                    SelectedCategory = Categories.FirstOrDefault(c => c.Id == defaultCategoryId.Value);
-
-                if (SelectedCategory == null && Categories.Count > 0)
-                    SelectedCategory = Categories.FirstOrDefault();
+                    if (defaultCategoryId.HasValue)
+                        SelectedCategory = Categories.FirstOrDefault(c => c.Id == defaultCategoryId.Value);
+                    if (SelectedCategory == null)
+                        SelectedCategory = Categories.FirstOrDefault();
+                }
             }
 
             ValidateCategory();
         }
 
-        private async System.Threading.Tasks.Task LoadCreditCardsAsync()
+        private async System.Threading.Tasks.Task LoadCreditCardsAsync(bool preserveSelection = false)
         {
             try
             {
+                var selectedId = preserveSelection ? SelectedCreditCard?.Id : null;
                 var cards = await _creditCardService.GetAllAsync();
                 AvailableCreditCards = cards.Where(c => c.IsActive).ToList();
 
-                if (_selectedPaymentType == PaymentType.CreditCard && _selectedCreditCard == null && _availableCreditCards.Count == 1)
+                if (preserveSelection)
+                    SelectedCreditCard = AvailableCreditCards.FirstOrDefault(c => c.Id == selectedId);
+                else if (_selectedPaymentType == PaymentType.CreditCard && _selectedCreditCard == null && _availableCreditCards.Count == 1)
                     SelectedCreditCard = _availableCreditCards[0];
 
                 ValidateCreditCard();
@@ -577,19 +618,29 @@ namespace AutoKassa.ViewModels
             catch (Exception ex)
             {
                 AvailableCreditCards = new List<CreditCard>();
+                SelectedCreditCard = null;
                 Serilog.Log.Error(ex, "Ошибка загрузки кредитных карт");
                 _dialogService.ShowError("Не удалось загрузить кредитные карты. Попробуйте ещё раз. Подробности — в файле журнала (папка logs).");
             }
         }
 
-        private async System.Threading.Tasks.Task LoadCounterpartiesAsync()
+        private async System.Threading.Tasks.Task LoadCounterpartiesAsync(bool preserveSelection = false)
         {
             try
             {
-                var counterparties = await _counterpartyService.GetActiveAsync();
-                AvailableCounterparties = counterparties.ToList();
+                var selectedId = preserveSelection ? SelectedCounterparty?.Id : null;
+                var counterparties = (await _counterpartyService.GetActiveAsync()).ToList();
+                if (IsEditMode && _transaction?.CounterpartyId is int originalId && counterparties.All(c => c.Id != originalId))
+                {
+                    var original = await _counterpartyService.GetByIdAsync(originalId);
+                    if (original != null)
+                        counterparties.Add(original);
+                }
+                AvailableCounterparties = counterparties;
 
-                if (_selectedPaymentType == PaymentType.Debt && _selectedCounterparty == null && _availableCounterparties.Count == 1)
+                if (preserveSelection)
+                    SelectedCounterparty = AvailableCounterparties.FirstOrDefault(c => c.Id == selectedId);
+                else if (_selectedPaymentType == PaymentType.Debt && _selectedCounterparty == null && _availableCounterparties.Count == 1)
                     SelectedCounterparty = _availableCounterparties[0];
 
                 ValidateCounterparty();
@@ -597,6 +648,7 @@ namespace AutoKassa.ViewModels
             catch (Exception ex)
             {
                 AvailableCounterparties = new List<Counterparty>();
+                SelectedCounterparty = null;
                 Serilog.Log.Error(ex, "Ошибка загрузки контрагентов");
                 _dialogService.ShowError("Не удалось загрузить контрагентов. Попробуйте ещё раз. Подробности — в файле журнала (папка logs).");
             }
@@ -621,7 +673,7 @@ namespace AutoKassa.ViewModels
         {
             if (_amount <= 0)
                 SetErrors(nameof(Amount), new[] { "Сумма должна быть больше 0" });
-            else if (_amount > 999_999_999)
+            else if (_amount > FinancialLimits.MaxAmount)
                 SetErrors(nameof(Amount), new[] { "Сумма слишком большая" });
             else
                 ClearErrors(nameof(Amount));
@@ -705,6 +757,7 @@ namespace AutoKassa.ViewModels
             ValidateCounterparty();
             ValidateDescription();
 
+            await RefreshReferenceDataAsync();
             if (HasErrors) return;
 
             if (!ConfirmFutureDate()) return;
@@ -780,6 +833,7 @@ namespace AutoKassa.ViewModels
             ValidateCounterparty();
             ValidateDescription();
 
+            await RefreshReferenceDataAsync();
             if (HasErrors) return;
 
             if (!ConfirmFutureDate()) return;
@@ -883,6 +937,8 @@ namespace AutoKassa.ViewModels
 
         protected override void OnDispose()
         {
+            if (_dataChangeService != null)
+                _dataChangeService.DataChanged -= OnDataChanged;
             if (_cancelToastTimer != null)
             {
                 _cancelToastTimer.Stop();

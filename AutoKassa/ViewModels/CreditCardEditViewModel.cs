@@ -20,12 +20,12 @@ namespace AutoKassa.ViewModels
 
         private string _name = string.Empty;
         private string _bankName = string.Empty;
-        private string _limitText = "0";
+        private string _limitText = "";
         private string _interestRateText = "";
         private string _statementDayText = "";
         private string _paymentDayText = "";
-        private string _minimumPaymentPercentText = "5";
-        private string _initialDebtText = "0";
+        private string _minimumPaymentPercentText = "";
+        private string _initialDebtText = "";
         private bool _isActive = true;
 
         private bool _isSaving;
@@ -176,12 +176,12 @@ namespace AutoKassa.ViewModels
             _card = new CreditCard();
             Name = string.Empty;
             BankName = string.Empty;
-            LimitText = "0";
+            LimitText = string.Empty;
             InterestRateText = string.Empty;
             StatementDayText = string.Empty;
             PaymentDayText = string.Empty;
-            MinimumPaymentPercentText = "5";
-            InitialDebtText = "0";
+            MinimumPaymentPercentText = string.Empty;
+            InitialDebtText = string.Empty;
             IsActive = true;
             ClearErrors();
             ValidateAll();
@@ -242,8 +242,8 @@ namespace AutoKassa.ViewModels
 
         private void ValidateLimit()
         {
-            if (!TryParsePositiveDecimal(_limitText, out _))
-                SetErrors(nameof(LimitText), new[] { "Введите неотрицательную сумму" });
+            if (!TryParsePositiveDecimal(_limitText, out decimal limit) || limit > FinancialLimits.MaxAmount)
+                SetErrors(nameof(LimitText), new[] { $"Введите сумму от 0 до {FinancialLimits.MaxAmount}" });
             else
                 ClearErrors(nameof(LimitText));
             OnPropertyChanged(nameof(LimitError));
@@ -298,8 +298,8 @@ namespace AutoKassa.ViewModels
 
         private void ValidateInitialDebt()
         {
-            if (!TryParsePositiveDecimal(_initialDebtText, out _))
-                SetErrors(nameof(InitialDebtText), new[] { "Введите неотрицательную сумму" });
+            if (!TryParsePositiveDecimal(_initialDebtText, out decimal initialDebt) || initialDebt > FinancialLimits.MaxAmount)
+                SetErrors(nameof(InitialDebtText), new[] { $"Введите сумму от 0 до {FinancialLimits.MaxAmount}" });
             else
                 ClearErrors(nameof(InitialDebtText));
             OnPropertyChanged(nameof(InitialDebtError));

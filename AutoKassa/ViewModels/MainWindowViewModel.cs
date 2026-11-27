@@ -11,21 +11,14 @@ namespace AutoKassa.ViewModels
     {
         private readonly INavigationService _navigationService;
         private readonly ILockService _lockService;
-        private readonly ISettingsService _settingsService;
         private string _title = "АвтоКасса";
-        private bool _showCategoriesInSidebar;
 
         public MainWindowViewModel(
             INavigationService navigationService,
-            ILockService lockService,
-            ISettingsService settingsService)
+            ILockService lockService)
         {
             _navigationService = navigationService;
             _lockService = lockService;
-            _settingsService = settingsService;
-
-            // Загружаем настройки
-            LoadSettings();
 
             // Подписка на изменение текущего View
             _navigationService.CurrentViewChanged += OnCurrentViewChanged;
@@ -35,7 +28,7 @@ namespace AutoKassa.ViewModels
             NavigateToTransactionsCommand = new RelayCommand(_ => NavigateToTransactions());
             NavigateToReportsCommand = new RelayCommand(_ => NavigateToReports());
             NavigateToCategoriesCommand = new RelayCommand(_ => NavigateToCategories());
-            NavigateToCounterpartiesCommand = new RelayCommand(_ => NavigateToCounterparties());
+            NavigateToDebtsCommand = new RelayCommand(_ => NavigateToDebts());
             NavigateToCreditCardsCommand = new RelayCommand(_ => NavigateToCreditCards());
             NavigateToReconciliationCommand = new RelayCommand(_ => NavigateToReconciliation());
             NavigateToSettingsCommand = new RelayCommand(_ => NavigateToSettings());
@@ -89,7 +82,7 @@ namespace AutoKassa.ViewModels
         /// <summary>
         /// Активна ли страница "Долги"
         /// </summary>
-        public bool IsCounterpartiesActive => CurrentView is CounterpartiesViewModel;
+        public bool IsDebtsActive => CurrentView is DebtsViewModel;
 
         /// <summary>
         /// Активна ли страница "Настройки"
@@ -106,15 +99,6 @@ namespace AutoKassa.ViewModels
         /// </summary>
         public bool IsReconciliationActive => CurrentView is ReconciliationViewModel;
 
-        /// <summary>
-        /// Показывать кнопку "Категории" в боковом меню
-        /// </summary>
-        public bool ShowCategoriesInSidebar
-        {
-            get => _showCategoriesInSidebar;
-            set => SetProperty(ref _showCategoriesInSidebar, value);
-        }
-
         #endregion
 
         #region Команды
@@ -123,7 +107,7 @@ namespace AutoKassa.ViewModels
         public ICommand NavigateToTransactionsCommand { get; }
         public ICommand NavigateToReportsCommand { get; }
         public ICommand NavigateToCategoriesCommand { get; }
-        public ICommand NavigateToCounterpartiesCommand { get; }
+        public ICommand NavigateToDebtsCommand { get; }
         public ICommand NavigateToCreditCardsCommand { get; }
         public ICommand NavigateToReconciliationCommand { get; }
         public ICommand NavigateToSettingsCommand { get; }
@@ -153,9 +137,9 @@ namespace AutoKassa.ViewModels
             _navigationService.NavigateTo<CategoriesViewModel>();
         }
 
-        private void NavigateToCounterparties()
+        private void NavigateToDebts()
         {
-            _navigationService.NavigateTo<CounterpartiesViewModel>();
+            _navigationService.NavigateTo<DebtsViewModel>();
         }
 
         private void NavigateToCreditCards()
@@ -171,23 +155,6 @@ namespace AutoKassa.ViewModels
         private void NavigateToSettings()
         {
             _navigationService.NavigateTo<SettingsViewModel>();
-        }
-
-        /// <summary>
-        /// Загрузить настройки
-        /// </summary>
-        private void LoadSettings()
-        {
-            var settings = _settingsService.GetSettings();
-            ShowCategoriesInSidebar = settings.ShowOperationsInSidebar; // Используем то же поле для категорий
-        }
-
-        /// <summary>
-        /// Обновить настройки из сервиса
-        /// </summary>
-        public void RefreshSettings()
-        {
-            LoadSettings();
         }
 
         #endregion
@@ -229,7 +196,7 @@ namespace AutoKassa.ViewModels
             OnPropertyChanged(nameof(IsTransactionsActive));
             OnPropertyChanged(nameof(IsReportsActive));
             OnPropertyChanged(nameof(IsCategoriesActive));
-            OnPropertyChanged(nameof(IsCounterpartiesActive));
+            OnPropertyChanged(nameof(IsDebtsActive));
             OnPropertyChanged(nameof(IsCreditCardsActive));
             OnPropertyChanged(nameof(IsReconciliationActive));
             OnPropertyChanged(nameof(IsSettingsActive));

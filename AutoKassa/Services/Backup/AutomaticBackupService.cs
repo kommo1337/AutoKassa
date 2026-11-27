@@ -10,7 +10,7 @@ namespace AutoKassa.Services.Backup
     /// (<c>YandexDiskBackupEnabled</c>) проверяет здесь, а срок и очередь — внутри
     /// <see cref="IYandexDiskBackupService.UploadNowAsync"/>. Все запуски сериализуются
     /// через SemaphoreSlim; внеочередные проверки обрабатывает один worker с coalescing
-    /// (YD-06), а StopAsync ожидает и таймерный цикл, и worker в пределах общего таймаута.
+    /// (YD-06), а StopAsync сообщает, завершились ли таймерный цикл и worker в пределах общего таймаута.
     /// </summary>
     public sealed class AutomaticBackupService : IAutomaticBackupService
     {
@@ -76,12 +76,12 @@ namespace AutoKassa.Services.Backup
         }
 
         /// <inheritdoc />
-        public async Task StopAsync(TimeSpan? timeout = null)
+        public async Task<bool> StopAsync(TimeSpan? timeout = null)
         {
             if (Volatile.Read(ref _started) == 0)
-                return;
+                return true;
             if (Interlocked.Exchange(ref _stopping, 1) != 0)
-                return; // остановка уже запущена — ждать должен первый вызов
+                return false; // состояние активной первой остановки ещё неизвестно
 
             _cts.Cancel();
 
@@ -95,18 +95,24 @@ namespace AutoKassa.Services.Backup
                     tasks.Add(_checkWorker);
             }
             if (tasks.Count == 0)
-                return;
+                return true;
 
             try
             {
                 var all = Task.WhenAll(tasks);
                 var completed = await Task.WhenAny(all, Task.Delay(wait, _time)).ConfigureAwait(false);
                 if (completed != all)
-                    _log.Warning("Активная операция резервного копирования не завершилась за {Timeout} — завершаем приложение", wait);
+                {
+                    _log.Warning("Активная операция резервного копирования не завершилась за {Timeout} — DI не будет освобождён", wait);
+                    return false;
+                }
+
+                return true;
             }
             catch (Exception ex)
             {
                 _log.Error(ex, "Ошибка ожидания остановки координатора автобэкапа");
+                return false;
             }
         }
 

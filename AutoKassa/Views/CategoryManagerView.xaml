@@ -220,6 +220,7 @@
 
                     <!-- Delete -->
                     <Button Grid.Column="4" Style="{StaticResource DeleteItemButtonStyle}"
+                            Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibilityConverter}}"
                             Command="{Binding DeleteCommand}"/>
                 </Grid>
             </Border>

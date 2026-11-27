@@ -11,7 +11,7 @@ namespace AutoKassa.Tests.Services.Backup.YandexDisk
     /// </summary>
     public sealed class FakeSettingsService : ISettingsService
     {
-        private readonly AppSettings _settings = new() { Id = 1, AutoBackupDays = 7, BackupKeepCount = 10 };
+        private AppSettings _settings = new() { Id = 1, AutoBackupDays = 7, BackupKeepCount = 10, DefaultPeriodFilter = "Month", DefaultOperationType = (int)OperationType.Expense };
 
         /// <summary>Если задано — вызывается вместо стандартного создания снимка (например, для эмуляции сбоя или повреждённого файла).</summary>
         public Func<string, Task<string?>>? CreateBackupOverride { get; set; }
@@ -90,7 +90,7 @@ namespace AutoKassa.Tests.Services.Backup.YandexDisk
         public bool IsPasswordSet() => true;
         public int GetAutoLockTimeout() => _settings.AutoLockTimeout;
         public string GetTheme() => _settings.Theme!;
-        public OperationType GetDefaultOperationType() => OperationType.Expense;
+        public OperationType GetDefaultOperationType() => (OperationType)_settings.DefaultOperationType;
         public Task<int?> GetDefaultCategoryIdAsync(OperationType type) => Task.FromResult<int?>(null);
         public Task SetPasswordAsync(string passwordHash, SecurityQuestion? questionId, string answerHash, string customQuestion = null!) => Task.CompletedTask;
         public Task UpdatePasswordAsync(string newPasswordHash) => Task.CompletedTask;
@@ -98,7 +98,11 @@ namespace AutoKassa.Tests.Services.Backup.YandexDisk
         public Task SetThemeAsync(string theme) => Task.CompletedTask;
         public Task SetDefaultOperationTypeAsync(OperationType type) => Task.CompletedTask;
         public Task SetDefaultCategoryIdAsync(OperationType type, int? categoryId) => Task.CompletedTask;
-        public Task SaveSettingsAsync(AppSettings settings) => Task.CompletedTask;
+        public Task SaveSettingsAsync(AppSettings settings)
+        {
+            _settings = settings;
+            return Task.CompletedTask;
+        }
         public Task ResetToDefaultsAsync() => Task.CompletedTask;
         public Task<bool> ExportSettingsAsync(string filePath) => Task.FromResult(true);
         public Task<bool> ImportSettingsAsync(string filePath) => Task.FromResult(true);

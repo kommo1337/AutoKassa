@@ -7,6 +7,6 @@ namespace AutoKassa.ViewModels
     {
         public string Name { get; set; } = string.Empty;
         public decimal Total { get; set; }
-        public string TotalFormatted => $"{Total:N0} ₽";
+        public string TotalFormatted => $"{Total:N2} ₽";
     }
 }

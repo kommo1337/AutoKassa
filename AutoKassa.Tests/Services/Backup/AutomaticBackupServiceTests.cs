@@ -261,9 +261,31 @@ namespace AutoKassa.Tests.Services.Backup
         }
 
         [Fact]
+        public async Task StopAsync_WhenOperationIgnoresCancellation_ReturnsFalse()
+        {
+            var svc = new AutomaticBackupService(_settings, _cloud, TimeProvider.System, TimeSpan.FromMinutes(5));
+            var entered = new TaskCompletionSource();
+            var release = new TaskCompletionSource();
+            _settings.RunAutoBackupIfDueOverride = _ =>
+            {
+                entered.TrySetResult();
+                return release.Task;
+            };
+
+            svc.Start();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var stopped = await svc.StopAsync(TimeSpan.FromMilliseconds(50));
+
+            stopped.Should().BeFalse("DI нельзя освобождать, пока операция использует его сервисы");
+            release.TrySetResult();
+        }
+
+        [Fact]
         public async Task StopAsync_WhenNotStarted_IsNoOp()
         {
-            await _svc.StopAsync();
+            var stopped = await _svc.StopAsync();
+            stopped.Should().BeTrue();
             _settings.RunAutoBackupIfDueCallCount.Should().Be(0);
         }
     }

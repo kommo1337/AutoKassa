@@ -1,3 +1,4 @@
+using AutoKassa.Models;
 using AutoKassa.ViewModels;
 
 namespace AutoKassa.Services.Settings
@@ -21,29 +22,25 @@ namespace AutoKassa.Services.Settings
             if (vm.AutoBackupDays < 1 || vm.AutoBackupDays > 365)
                 errors.Add("Интервал резервного копирования должен быть от 1 до 365 дней");
 
-            if (vm.PasswordExpireDays < 0 || vm.PasswordExpireDays > 365)
-                errors.Add("Срок действия пароля должен быть от 0 до 365 дней");
-
             if (vm.BackupKeepCount < 1 || vm.BackupKeepCount > 100)
                 errors.Add("Количество хранимых копий должно быть от 1 до 100");
 
-            if (vm.CreditCardLimit < 0)
-                errors.Add("Кредитный лимит не может быть отрицательным");
+            if (Math.Abs(vm.InitialBalance) > FinancialLimits.MaxAmount)
+                errors.Add($"Начальный баланс не должен превышать {FinancialLimits.MaxAmount} по модулю");
 
-            if (vm.CreditCardCurrentDebt < 0)
-                errors.Add("Текущий долг не может быть отрицательным");
+            if (vm.DefaultPaymentType != 1 && vm.DefaultPaymentType != 2)
+                errors.Add("Тип оплаты по умолчанию должен быть наличными или безналичными");
 
-            if (vm.CreditCardInterestRate < 0)
-                errors.Add("Процентная ставка не может быть отрицательной");
-
-            if (vm.CreditCardPaymentDay < 1 || vm.CreditCardPaymentDay > 31)
-                errors.Add("День платежа должен быть от 1 до 31");
-
-            if (vm.CreditCardMinimumPaymentPercent < 0 || vm.CreditCardMinimumPaymentPercent > 100)
-                errors.Add("Процент минимального платежа должен быть от 0 до 100");
+            if (vm.SelectedDefaultPeriod is not ("Today" or "Week" or "Month" or "Quarter" or "Year"))
+                errors.Add("Выберите корректный период отчётов по умолчанию");
 
             if (!string.IsNullOrEmpty(vm.BackupPath) && vm.BackupPath.Length > 500)
                 errors.Add("Путь резервного копирования не должен превышать 500 символов");
+            else if (!string.IsNullOrWhiteSpace(vm.BackupPath) && SettingsService.SanitizeBackupPath(vm.BackupPath) == null)
+                errors.Add("Папка резервных копий должна находиться в профиле пользователя или каталоге приложения");
+
+            if (vm.BackupEnabled && string.IsNullOrWhiteSpace(vm.BackupPath))
+                errors.Add("Выберите папку для автоматического резервного копирования");
 
             return errors;
         }

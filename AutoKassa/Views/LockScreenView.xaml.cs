@@ -160,14 +160,12 @@ namespace AutoKassa.Views
         /// </summary>
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
-            var result = MessageBox.Show(
+            var confirmed = ConfirmationDialogView.Show(
+                this,
                 "Вы действительно хотите закрыть приложение?",
-                "Подтверждение",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question
-            );
+                "Подтверждение");
 
-            if (result == MessageBoxResult.Yes)
+            if (confirmed)
             {
                 // Закрываем окно блокировки без результата
                 this.Close();

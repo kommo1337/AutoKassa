@@ -3,131 +3,59 @@ using AutoKassa.Helpers;
 using AutoKassa.Services;
 using AutoKassa.ViewModels.Reports;
 
-namespace AutoKassa.ViewModels
+namespace AutoKassa.ViewModels;
+
+public sealed class ReportsViewModel : ViewModelBase, INavigationAware, IPageViewModel
 {
-    public class ReportsViewModel : ViewModelBase, INavigationAware, IPageViewModel
+    private readonly IDataChangeService _dataChangeService;
+    private readonly IReportViewModelFactory _reportFactory;
+    private BaseReportViewModel? _currentReport;
+    private bool _isInitialized;
+
+    public ReportsViewModel(IDataChangeService dataChangeService, IReportViewModelFactory reportFactory)
     {
-        private readonly IDataChangeService _dataChangeService;
-        private readonly IReportViewModelFactory _reportFactory;
-        private BaseReportViewModel _currentReport;
-        private bool _isInitialized;
+        _dataChangeService = dataChangeService; _reportFactory = reportFactory;
+        ShowBalanceReportCommand = new RelayCommand(_ => ShowBalanceReport());
+        ShowCategoryReportCommand = new RelayCommand(_ => ShowCategoryReport());
+        ShowTransactionDetailReportCommand = new RelayCommand(_ => ShowTransactionDetailReport());
+        ShowDebtReportCommand = new RelayCommand(_ => ShowDebtReport());
+        _dataChangeService.DataChanged += OnDataChanged;
+    }
 
-        public ReportsViewModel(IDataChangeService dataChangeService, IReportViewModelFactory reportFactory)
+    public BaseReportViewModel? CurrentReport
+    {
+        get => _currentReport;
+        set
         {
-            _dataChangeService = dataChangeService;
-            _reportFactory = reportFactory;
-
-            ShowBalanceReportCommand           = new RelayCommand(_ => ShowBalanceReport());
-            ShowCategoryReportCommand          = new RelayCommand(_ => ShowCategoryReport());
-            ShowTransactionDetailReportCommand = new RelayCommand(_ => ShowTransactionDetailReport());
-            ShowDebtReportCommand              = new RelayCommand(_ => ShowDebtReport());
-
-            _dataChangeService.DataChanged += OnDataChanged;
-        }
-
-        public BaseReportViewModel CurrentReport
-        {
-            get => _currentReport;
-            set
-            {
-                var oldReport = _currentReport;
-                if (SetProperty(ref _currentReport, value))
-                {
-                    DisposeReport(oldReport);
-                    OnPropertyChanged(nameof(IsBalanceActive));
-                    OnPropertyChanged(nameof(IsCategoryActive));
-                    OnPropertyChanged(nameof(IsDetailActive));
-                    OnPropertyChanged(nameof(IsDebtActive));
-                }
-            }
-        }
-
-        public bool IsBalanceActive  => CurrentReport is BalanceReportViewModel;
-        public bool IsCategoryActive => CurrentReport is CategoryReportViewModel;
-        public bool IsDetailActive   => CurrentReport is TransactionDetailReportViewModel;
-        public bool IsDebtActive     => CurrentReport is DebtReportViewModel;
-
-        public ICommand ShowBalanceReportCommand           { get; }
-        public ICommand ShowCategoryReportCommand          { get; }
-        public ICommand ShowTransactionDetailReportCommand { get; }
-        public ICommand ShowDebtReportCommand              { get; }
-
-        public void OnNavigatedTo()
-        {
-            if (!_isInitialized)
-            {
-                _isInitialized = true;
-                ShowBalanceReport();
-            }
-            else if (CurrentReport != null && !CurrentReport.IsInitialized)
-            {
-                RunAsync(() => CurrentReport.InitializeAsync());
-            }
-        }
-
-        public void OnNavigatedFrom() { }
-
-        private void OnDataChanged()
-        {
-            CurrentReport?.Invalidate();
-        }
-
-        private void ShowBalanceReport()
-        {
-            var vm = _reportFactory.CreateBalanceReportViewModel();
-            CurrentReport = vm;
-            if (!vm.IsInitialized)
-                RunAsync(vm.InitializeAsync);
-        }
-
-        private void ShowCategoryReport()
-        {
-            var vm = _reportFactory.CreateCategoryReportViewModel();
-            CurrentReport = vm;
-            if (!vm.IsInitialized)
-                RunAsync(vm.InitializeAsync);
-        }
-
-        private void ShowTransactionDetailReport()
-        {
-            var vm = _reportFactory.CreateTransactionDetailReportViewModel();
-            CurrentReport = vm;
-            if (!vm.IsInitialized)
-                RunAsync(vm.InitializeAsync);
-        }
-
-        private void ShowDebtReport()
-        {
-            var vm = _reportFactory.CreateDebtReportViewModel();
-            CurrentReport = vm;
-            if (!vm.IsInitialized)
-                RunAsync(vm.InitializeAsync);
-        }
-
-        /// <summary>
-        /// Освобождает ресурсы старого отчётного ViewModel
-        /// </summary>
-        private static void DisposeReport(BaseReportViewModel report)
-        {
-            if (report is IDisposable disposable)
-            {
-                try
-                {
-                    disposable.Dispose();
-                }
-                catch (Exception ex)
-                {
-                    Serilog.Log.Error(ex, "Ошибка при освобождении отчётного ViewModel {ViewModelType}", report.GetType().Name);
-                }
-            }
-        }
-
-        protected override void OnDispose()
-        {
-            _dataChangeService.DataChanged -= OnDataChanged;
-            DisposeReport(CurrentReport);
-            CurrentReport = null;
-            base.OnDispose();
+            var old = _currentReport;
+            if (!SetProperty(ref _currentReport, value)) return;
+            DisposeReport(old);
+            OnPropertyChanged(nameof(IsBalanceActive));
+            OnPropertyChanged(nameof(IsCategoryActive));
+            OnPropertyChanged(nameof(IsDetailActive));
+            OnPropertyChanged(nameof(IsDebtActive));
         }
     }
+    public bool IsBalanceActive => CurrentReport is BalanceReportViewModel;
+    public bool IsCategoryActive => CurrentReport is CategoryReportViewModel;
+    public bool IsDetailActive => CurrentReport is TransactionDetailReportViewModel;
+    public bool IsDebtActive => CurrentReport is DebtReportViewModel;
+    public ICommand ShowBalanceReportCommand { get; }
+    public ICommand ShowCategoryReportCommand { get; }
+    public ICommand ShowTransactionDetailReportCommand { get; }
+    public ICommand ShowDebtReportCommand { get; }
+    public void OnNavigatedTo()
+    {
+        if (!_isInitialized) { _isInitialized = true; ShowBalanceReport(); }
+        else if (CurrentReport != null && !CurrentReport.IsInitialized) RunAsync(CurrentReport.InitializeAsync);
+    }
+    public void OnNavigatedFrom() { }
+    private void OnDataChanged() => CurrentReport?.Invalidate();
+    private void ShowBalanceReport() => Show(_reportFactory.CreateBalanceReportViewModel());
+    private void ShowCategoryReport() => Show(_reportFactory.CreateCategoryReportViewModel());
+    private void ShowTransactionDetailReport() => Show(_reportFactory.CreateTransactionDetailReportViewModel());
+    private void ShowDebtReport() => Show(_reportFactory.CreateDebtReportViewModel());
+    private void Show(BaseReportViewModel vm) { CurrentReport = vm; if (!vm.IsInitialized) RunAsync(vm.InitializeAsync); }
+    private static void DisposeReport(BaseReportViewModel? report) => report?.Dispose();
+    protected override void OnDispose() { _dataChangeService.DataChanged -= OnDataChanged; DisposeReport(CurrentReport); CurrentReport = null; base.OnDispose(); }
 }

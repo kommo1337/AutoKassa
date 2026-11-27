@@ -146,7 +146,7 @@ namespace AutoKassa.Tests.Services
                     "WindowHeight": 100,
                     "DefaultOperationType": 99,
                     "DefaultPaymentType": 42,
-                    "InitialBalance": -100,
+                    "InitialBalance": 1000000000,
                     "CreditCardLimit": -1,
                     "CreditCardCurrentDebt": -1,
                     "CreditCardInterestRate": -1,
@@ -204,10 +204,10 @@ namespace AutoKassa.Tests.Services
             settings.AutoLockTimeout.Should().Be(30);
             settings.DefaultPageSize.Should().Be(50);
             settings.BackupKeepCount.Should().Be(25);
-            settings.CreditCardPaymentDay.Should().Be(20);
+            settings.CreditCardPaymentDay.Should().Be(10);
             settings.InitialBalance.Should().Be(1500.5m);
-            settings.Theme.Should().Be("Dark");
-            settings.BackupFrequency.Should().Be("Daily");
+            settings.Theme.Should().Be("Light");
+            settings.BackupFrequency.Should().Be("Weekly");
         }
 
         /// <summary>

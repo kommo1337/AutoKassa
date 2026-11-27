@@ -1,4 +1,4 @@
-﻿using AutoKassa.Models.Enums;
+using AutoKassa.Models.Enums;
 using System;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -81,6 +81,8 @@ namespace AutoKassa.Models
         /// </summary>
         [Required]
         public DebtStatus DebtStatus { get; set; } = DebtStatus.NotDebt;
+
+        public DateTime? DebtDueDate { get; set; }
 
         /// <summary>
         /// Описание операции (опционально)

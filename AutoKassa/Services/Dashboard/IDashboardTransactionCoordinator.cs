@@ -24,7 +24,7 @@ namespace AutoKassa.Services.Dashboard
         /// <summary>
         /// Удалить операцию с возможностью отмены через toast.
         /// </summary>
-        Task DeleteAsync(Transaction transaction, Func<Task> onUndoReloadAsync);
+        Task<bool> DeleteAsync(Transaction transaction, Func<Task> onUndoReloadAsync);
 
         /// <summary>
         /// Применить оптимистичное добавление операции к состоянию дашборда.

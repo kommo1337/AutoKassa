@@ -1069,6 +1069,145 @@ namespace AutoKassa.Tests.Services
         }
 
         [Fact]
+        public async Task UpdateAsync_DebtBelowRepaidAmount_ThrowsAndPreservesStoredValues()
+        {
+            var debt = CreateDebt(OperationType.Income, 1000m);
+            await _debtService.RepayAsync(debt.Id, 400m, PaymentType.Cash, DateTime.Today);
+            debt.Amount = 300m;
+
+            Func<Task> act = () => _svc.UpdateAsync(debt);
+
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*меньше уже погашенной*");
+            await using var check = _factory.CreateDbContext();
+            var stored = await check.Transactions.AsNoTracking().SingleAsync(t => t.Id == debt.Id);
+            stored.Amount.Should().Be(1000m);
+            stored.DebtStatus.Should().Be(DebtStatus.Active);
+        }
+
+        [Fact]
+        public async Task UpdateAsync_DebtAmount_RecalculatesRepaidAndActiveStatuses()
+        {
+            var debt = CreateDebt(OperationType.Income, 1000m);
+            await _debtService.RepayAsync(debt.Id, 1000m, PaymentType.Cash, DateTime.Today);
+
+            debt.Amount = 1200m;
+            await _svc.UpdateAsync(debt);
+            (await _debtService.GetRemainingAmountAsync(debt.Id)).Should().Be(200m);
+            (await _debtService.GetDebtsAsync(status: DebtStatus.Active)).Should().ContainSingle(item => item.TransactionId == debt.Id);
+
+            debt.Amount = 1000m;
+            await _svc.UpdateAsync(debt);
+            (await _debtService.GetRemainingAmountAsync(debt.Id)).Should().Be(0m);
+            (await _debtService.GetDebtsAsync(status: DebtStatus.Repaid)).Should().ContainSingle(item => item.TransactionId == debt.Id);
+        }
+
+        [Fact]
+        public async Task AddAsync_IncomeDebtWithCreditCardId_DoesNotChangeCardDebt()
+        {
+            var card = TestDatabase.SeedCreditCard(_ctx, initialDebt: 1000m);
+            var category = TestDatabase.SeedIncomeCategory(_ctx, "Долг без движения по карте");
+            var counterparty = TestDatabase.SeedCounterparty(_ctx, "Должник с картой");
+            var transaction = new Transaction
+            {
+                CategoryId = category.Id,
+                CounterpartyId = counterparty.Id,
+                CreditCardId = card.Id,
+                Amount = 300m,
+                Type = OperationType.Income,
+                PaymentType = PaymentType.Debt,
+                Date = DateTime.Today
+            };
+
+            var debt = await _svc.AddAsync(transaction);
+
+            debt.CreditCardId.Should().BeNull();
+            (await _creditCardService.GetCurrentDebtAsync(card.Id)).Should().Be(1000m);
+            (await _ctx.CreditCardPayments.AsNoTracking().CountAsync()).Should().Be(0);
+        }
+
+        [Fact]
+        public async Task AddAsync_DebtWithMismatchedCategoryType_ThrowsInvalidOperationException()
+        {
+            var category = TestDatabase.SeedExpenseCategory(_ctx, "Категория другого типа");
+            var counterparty = TestDatabase.SeedCounterparty(_ctx, "Клиент с неверной категорией");
+            var transaction = new Transaction
+            {
+                CategoryId = category.Id,
+                CounterpartyId = counterparty.Id,
+                Amount = 100m,
+                Type = OperationType.Income,
+                PaymentType = PaymentType.Debt,
+                Date = DateTime.Today
+            };
+
+            Func<Task> act = () => _svc.AddAsync(transaction);
+
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Категория не соответствует*");
+        }
+
+        [Fact]
+        public async Task RestoreAsync_DebtRepaymentAfterDebtWasRepaid_ThrowsAndKeepsPaymentDeleted()
+        {
+            var debt = CreateDebt(OperationType.Income, 1000m);
+            var oldPayment = await _debtService.RepayAsync(debt.Id, 600m, PaymentType.Cash, DateTime.Today);
+            await _svc.DeleteAsync(oldPayment.Id);
+            await _debtService.RepayAsync(debt.Id, 1000m, PaymentType.NonCash, DateTime.Today);
+
+            Func<Task> act = () => _svc.RestoreAsync(oldPayment.Id);
+
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*превышению суммы долга*");
+            await using var check = _factory.CreateDbContext();
+            (await check.Transactions.AsNoTracking().SingleAsync(t => t.Id == oldPayment.Id)).IsDeleted.Should().BeTrue();
+            (await check.DebtPayments.AsNoTracking().SingleAsync(p => p.RepaymentTransactionId == oldPayment.Id)).IsDeletedWithDebt.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task RestoreRangeAsync_ConflictingDebtRepayment_ThrowsAndKeepsPaymentDeleted()
+        {
+            var debt = CreateDebt(OperationType.Income, 1000m);
+            var oldPayment = await _debtService.RepayAsync(debt.Id, 600m, PaymentType.Cash, DateTime.Today);
+            await _svc.DeleteAsync(oldPayment.Id);
+            await _debtService.RepayAsync(debt.Id, 1000m, PaymentType.NonCash, DateTime.Today);
+
+            Func<Task> act = () => _svc.RestoreRangeAsync(new[] { oldPayment.Id });
+
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*превышению суммы долга*");
+            await using var check = _factory.CreateDbContext();
+            (await check.Transactions.AsNoTracking().SingleAsync(t => t.Id == oldPayment.Id)).IsDeleted.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task RestoreAsync_DebtRepaymentWithDeletedParent_ThrowsAndKeepsPaymentDeleted()
+        {
+            var debt = CreateDebt(OperationType.Income, 1000m);
+            var payment = await _debtService.RepayAsync(debt.Id, 400m, PaymentType.Cash, DateTime.Today);
+            await _svc.DeleteAsync(payment.Id);
+            await _svc.DeleteAsync(debt.Id);
+
+            Func<Task> act = () => _svc.RestoreAsync(payment.Id);
+
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*связанный долг удалён*");
+            await using var check = _factory.CreateDbContext();
+            (await check.Transactions.AsNoTracking().SingleAsync(t => t.Id == payment.Id)).IsDeleted.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task RestoreAsync_Debt_DoesNotRestoreIndependentlyDeletedPayment()
+        {
+            var debt = CreateDebt(OperationType.Income, 1000m);
+            var payment = await _debtService.RepayAsync(debt.Id, 400m, PaymentType.Cash, DateTime.Today);
+            await _svc.DeleteAsync(payment.Id);
+            await _svc.DeleteAsync(debt.Id);
+
+            await _svc.RestoreAsync(debt.Id);
+
+            await using var check = _factory.CreateDbContext();
+            (await check.Transactions.AsNoTracking().SingleAsync(t => t.Id == debt.Id)).IsDeleted.Should().BeFalse();
+            (await check.Transactions.AsNoTracking().SingleAsync(t => t.Id == payment.Id)).IsDeleted.Should().BeTrue();
+            (await check.DebtPayments.AsNoTracking().SingleAsync(p => p.RepaymentTransactionId == payment.Id)).IsDeletedWithDebt.Should().BeFalse();
+        }
+
+        [Fact]
         public async Task DeleteAsync_Debt_SoftDeletesRelatedRepayments()
         {
             var debt = CreateDebt(OperationType.Income, 1000m);

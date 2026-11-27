@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
@@ -15,11 +15,11 @@ namespace AutoKassa.Helpers.Converters
             {
                 boolValue = b;
             }
-            else if (value is string str && !string.IsNullOrEmpty(str))
+            else if (value is string str)
             {
-                boolValue = true;
+                boolValue = !string.IsNullOrEmpty(str);
             }
-            else if (value != null)
+            else if (value != null && value != DependencyProperty.UnsetValue)
             {
                 boolValue = true;
             }

@@ -111,7 +111,7 @@
         <KeyBinding Key="D1" Modifiers="Alt" Command="{Binding NavigateToDashboardCommand}"/>
         <KeyBinding Key="D2" Modifiers="Alt" Command="{Binding NavigateToTransactionsCommand}"/>
         <KeyBinding Key="D3" Modifiers="Alt" Command="{Binding NavigateToReportsCommand}"/>
-        <KeyBinding Key="D4" Modifiers="Alt" Command="{Binding NavigateToCounterpartiesCommand}"/>
+        <KeyBinding Key="D4" Modifiers="Alt" Command="{Binding NavigateToDebtsCommand}"/>
         <KeyBinding Key="D5" Modifiers="Alt" Command="{Binding NavigateToCreditCardsCommand}"/>
         <KeyBinding Key="D6" Modifiers="Alt" Command="{Binding NavigateToReconciliationCommand}"/>
         <KeyBinding Key="D7" Modifiers="Alt" Command="{Binding NavigateToSettingsCommand}"/>
@@ -376,12 +376,12 @@
                     </Button>
 
                     <!-- Долги -->
-                    <Button Command="{Binding NavigateToCounterpartiesCommand}"
+                    <Button Command="{Binding NavigateToDebtsCommand}"
                             ToolTip="Долги (Alt+4)">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource SidebarNavButton}">
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsCounterpartiesActive}" Value="True">
+                                    <DataTrigger Binding="{Binding IsDebtsActive}" Value="True">
                                         <Setter Property="Background" Value="{StaticResource SidebarActiveBrush}"/>
                                         <Setter Property="Foreground" Value="White"/>
                                     </DataTrigger>
@@ -402,7 +402,7 @@
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Foreground" Value="{StaticResource SidebarTextBrush}"/>
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsCounterpartiesActive}" Value="True">
+                                            <DataTrigger Binding="{Binding IsDebtsActive}" Value="True">
                                                 <Setter Property="Foreground" Value="White"/>
                                                 <Setter Property="FontWeight" Value="SemiBold"/>
                                             </DataTrigger>
@@ -573,8 +573,8 @@
                     <views:CategoriesView/>
                 </DataTemplate>
 
-                <DataTemplate DataType="{x:Type vm:CounterpartiesViewModel}">
-                    <views:CounterpartiesView/>
+                <DataTemplate DataType="{x:Type vm:DebtsViewModel}">
+                    <views:DebtsView/>
                 </DataTemplate>
 
                 <DataTemplate DataType="{x:Type vm:ReportsViewModel}">

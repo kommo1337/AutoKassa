@@ -159,21 +159,27 @@ namespace AutoKassa.ViewModels
                 return;
             }
 
-            var settings = await _settingsService.GetSettingsAsync();
-            var normalizedAnswer = Answer.Trim().ToLower();
+            try
+            {
+                var settings = await _settingsService.GetSettingsAsync();
+                var normalizedAnswer = Answer.Trim().ToLower();
 
-            if (_passwordService.VerifyPassword(normalizedAnswer, settings.SecurityAnswerHash))
-            {
-                // Ответ верный
-                IsAnswerVerified = true;
-                ErrorMessage = null;
+                if (_passwordService.VerifyPassword(normalizedAnswer, settings.SecurityAnswerHash))
+                {
+                    IsAnswerVerified = true;
+                    ErrorMessage = null;
+                }
+                else
+                {
+                    // Сеттер Answer сбрасывает ErrorMessage, поэтому сообщение ставим после очистки.
+                    Answer = string.Empty;
+                    ErrorMessage = "Неверный ответ. Попробуйте снова.";
+                }
             }
-            else
+            catch (Exception ex)
             {
-                // Неверный ответ. Сначала очищаем поле — сеттер Answer сбрасывает
-                // ErrorMessage, поэтому сообщение ставим после очистки.
-                Answer = string.Empty;
-                ErrorMessage = "Неверный ответ. Попробуйте снова.";
+                Serilog.Log.Error(ex, "Ошибка проверки ответа на секретный вопрос");
+                ErrorMessage = "Не удалось проверить ответ. Попробуйте ещё раз.";
             }
         }
 

@@ -20,8 +20,18 @@ namespace AutoKassa.Tests.Infrastructure
 
         public void ShowInfo(string message) => LastInfo = message;
 
-        public void ShowDeleteWithUndo(string message, Action undoAction) { }
+        public Func<Task>? LastUndoAction { get; private set; }
+        public Func<Task>? LastAction { get; private set; }
+        public string? LastActionMessage { get; private set; }
+        public string? LastActionText { get; private set; }
 
-        public void ShowWithAction(string message, string actionText, Action action, ToastType type = ToastType.Success) { }
+        public void ShowDeleteWithUndo(string message, Func<Task> undoAction) => LastUndoAction = undoAction;
+
+        public void ShowWithAction(string message, string actionText, Func<Task> action, ToastType type = ToastType.Success)
+        {
+            LastActionMessage = message;
+            LastActionText = actionText;
+            LastAction = action;
+        }
     }
 }

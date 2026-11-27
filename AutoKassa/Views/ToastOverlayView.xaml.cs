@@ -1,5 +1,6 @@
 using AutoKassa.Services;
 using System;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -14,8 +15,8 @@ namespace AutoKassa.Views
         private readonly Storyboard _showStoryboard;
         private readonly Storyboard _hideStoryboard;
 
-        private Action _currentUndoAction;
-        private Action _currentActionCallback;
+        private Func<Task> _currentUndoAction;
+        private Func<Task> _currentActionCallback;
         private int _remainingTicks;
 
         private const int TotalTicks = 100;
@@ -204,19 +205,41 @@ namespace AutoKassa.Views
             _currentActionCallback = null;
         }
 
-        private void UndoButton_Click(object sender, RoutedEventArgs e)
+        private async void UndoButton_Click(object sender, RoutedEventArgs e)
         {
             _timer.Stop();
             var undo = _currentUndoAction;
             HideToast();
-            undo?.Invoke();
+            if (undo != null)
+                await ExecuteActionAsync(undo, OnActionError);
         }
 
-        private void ActionButton_Click(object sender, RoutedEventArgs e)
+        private async void ActionButton_Click(object sender, RoutedEventArgs e)
         {
             var action = _currentActionCallback;
             HideToast();
-            action?.Invoke();
+            if (action != null)
+                await ExecuteActionAsync(action, OnActionError);
         }
+
+        internal static async Task ExecuteActionAsync(Func<Task> action, Action<Exception> onError)
+        {
+            try
+            {
+                await action();
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Ошибка выполнения действия toast-уведомления");
+                onError(ex);
+            }
+        }
+
+        private void OnActionError(Exception exception)
+            => ShowToast(new ToastItem
+            {
+                Message = "Не удалось выполнить действие. Попробуйте ещё раз.",
+                Type = ToastType.Error
+            });
     }
 }

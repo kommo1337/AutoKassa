@@ -1,7 +1,7 @@
+using AutoKassa.Models;
 using AutoKassa.Services;
 using AutoKassa.Services.Backup;
 using AutoKassa.Services.Backup.YandexDisk;
-using AutoKassa.Services.CreditCards;
 using AutoKassa.Services.Dashboard;
 using AutoKassa.Services.Settings;
 using AutoKassa.Services.Transactions;
@@ -46,9 +46,7 @@ namespace AutoKassa
             // Глобальные обработчики необработанных исключений
             DispatcherUnhandledException += (_, args) =>
             {
-                Log.Fatal(args.Exception, "Необработанное исключение UI (Dispatcher)");
-                ShowFatalError(args.Exception);
-                args.Handled = true;
+                args.Handled = HandleFatalUiException(args.Exception, () => ShowFatalError(args.Exception), Shutdown);
             };
 
             AppDomain.CurrentDomain.UnhandledException += (_, args) =>
@@ -111,43 +109,62 @@ namespace AutoKassa
                 return;
             }
 
-            // Модальные диалоги до главного окна: при ShutdownMode.OnLastWindowClose
-            // (по умолчанию) закрытие единственного на тот момент окна инициирует
-            // Application.Shutdown(), и показанный следом MainWindow уже не спасает —
-            // приложение завершается сразу после старта. Отключаем на время диалогов.
-            ShutdownMode = ShutdownMode.OnExplicitShutdown;
-
-            // Проверяем, установлен ли пароль
-            var settingsService = _serviceProvider.GetRequiredService<ISettingsService>();
-
-            if (!settingsService.IsPasswordSet())
+            try
             {
-                // Пароль не установлен - показываем экран первоначальной настройки
-                var setupViewModel = _serviceProvider.GetRequiredService<InitialSetupViewModel>();
-                var setupWindow = new InitialSetupView(setupViewModel);
+                // Модальные диалоги до главного окна: при ShutdownMode.OnLastWindowClose
+                // (по умолчанию) закрытие единственного на тот момент окна инициирует
+                // Application.Shutdown(), и показанный следом MainWindow уже не спасает —
+                // приложение завершается сразу после старта. Отключаем на время диалогов.
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-                var result = setupWindow.ShowDialog();
+                // Проверяем, установлен ли пароль
+                var settingsService = _serviceProvider.GetRequiredService<ISettingsService>();
+                var passwordWasSet = settingsService.IsPasswordSet();
 
-                if (result != true)
+                if (!passwordWasSet)
                 {
-                    // Пользователь закрыл окно настройки - закрываем приложение
-                    Log.Information("Пользователь закрыл начальную настройку — завершение");
-                    Shutdown();
-                    return;
+                    // Пароль не установлен - показываем экран первоначальной настройки
+                    var setupViewModel = _serviceProvider.GetRequiredService<InitialSetupViewModel>();
+                    var setupWindow = new InitialSetupView(setupViewModel);
+
+                    var result = setupWindow.ShowDialog();
+
+                    if (result != true)
+                    {
+                        // Пользователь закрыл окно настройки - закрываем приложение
+                        Log.Information("Пользователь закрыл начальную настройку — завершение");
+                        Shutdown();
+                        return;
+                    }
                 }
+
+                // Показываем главное окно
+                var mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
+                MainWindow = mainWindow;
+                mainWindow.Show();
+
+                if (ShouldShowStartupLock(settingsService.GetSettings(), passwordWasSet))
+                {
+                    var lockService = _serviceProvider.GetRequiredService<ILockService>();
+                    lockService.Lock();
+                    if (lockService.IsLocked)
+                        return;
+                }
+
+                // Возвращаем штатное завершение при закрытии последнего окна
+                ShutdownMode = ShutdownMode.OnLastWindowClose;
+                Log.Information("Главное окно открыто");
+
+                // Координатор автобэкапа: немедленная проверка после открытия главного окна,
+                // затем периодическая (раз в час). Исключения рабочего цикла логируются внутри.
+                _serviceProvider.GetRequiredService<IAutomaticBackupService>().Start();
             }
-
-            // Показываем главное окно
-            var mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
-            mainWindow.Show();
-
-            // Возвращаем штатное завершение при закрытии последнего окна
-            ShutdownMode = ShutdownMode.OnLastWindowClose;
-            Log.Information("Главное окно открыто");
-
-            // Координатор автобэкапа: немедленная проверка после открытия главного окна,
-            // затем периодическая (раз в час). Исключения рабочего цикла логируются внутри.
-            _serviceProvider.GetRequiredService<IAutomaticBackupService>().Start();
+            catch (Exception ex)
+            {
+                Log.Fatal(ex, "Ошибка создания или показа главного окна");
+                ShowFatalError(ex);
+                Shutdown(1);
+            }
         }
 
         /// <summary>
@@ -163,19 +180,60 @@ namespace AutoKassa
             await settingsService.GetSettingsAsync().ConfigureAwait(false);
         }
 
-        private static void ShowFatalError(Exception ex)
+        internal static bool ShouldShowStartupLock(AppSettings settings, bool passwordWasSet) =>
+            passwordWasSet && settings.RequirePasswordOnStartup;
+
+        internal static bool HandleFatalUiException(Exception exception, Action showFatalError, Action<int> shutdown)
         {
-            MessageBox.Show(
-                $"Критическая ошибка:\n\n{ex.Message}\n\nПодробности записаны в журнал logs/autokassa-*.log",
-                "AutoKassa — Ошибка",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            Log.Fatal(exception, "Необработанное исключение UI (Dispatcher)");
+            showFatalError();
+            shutdown(1);
+            return true;
+        }
+
+        internal const string FatalErrorMessage =
+            "Критическая ошибка. Приложение будет закрыто.\n\n" +
+            "Подробности доступны в файле журнала logs/autokassa-*.log, если его удалось создать.";
+
+        private static void ShowFatalError(Exception _)
+        {
+            var window = new Window
+            {
+                Title = "AutoKassa — Ошибка",
+                Width = 440,
+                SizeToContent = SizeToContent.Height,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                ResizeMode = ResizeMode.NoResize,
+                Content = new System.Windows.Controls.StackPanel
+                {
+                    Margin = new Thickness(24),
+                    Children =
+                    {
+                        new System.Windows.Controls.TextBlock
+                        {
+                            Text = FatalErrorMessage,
+                            TextWrapping = TextWrapping.Wrap,
+                            Margin = new Thickness(0, 0, 0, 20)
+                        },
+                        new System.Windows.Controls.Button
+                        {
+                            Content = "Закрыть",
+                            Width = 100,
+                            HorizontalAlignment = HorizontalAlignment.Right,
+                            IsDefault = true
+                        }
+                    }
+                }
+            };
+            var button = (System.Windows.Controls.Button)((System.Windows.Controls.StackPanel)window.Content).Children[1];
+            button.Click += (_, _) => window.Close();
+            window.ShowDialog();
         }
 
         /// <summary>
         /// Конфигурация сервисов для DI
         /// </summary>
-        private void ConfigureServices(IServiceCollection services)
+        internal static void ConfigureServices(IServiceCollection services)
         {
             // Фабрика DbContext — единственный способ доступа к БД для сервисов.
             // AppDbContext намеренно не регистрируется для прямого инжектирования:
@@ -187,7 +245,7 @@ namespace AutoKassa
             // выставляет SqlitePragmaInterceptor при каждом открытии соединения.
             services.AddPooledDbContextFactory<AppDbContext>(options =>
             {
-                options.UseSqlite($"Data Source={AppDbContext.GetDatabasePath()}");
+                options.UseSqlite(AppDbContext.GetConnectionString());
                 options.AddInterceptors(new SqlitePragmaInterceptor());
             });
 
@@ -205,11 +263,17 @@ namespace AutoKassa
             services.AddTransient<ITransactionSelectionService, TransactionSelectionService>();
             services.AddTransient<ICategoryService, CategoryService>();
             services.AddTransient<ICounterpartyService, CounterpartyService>();
+            services.AddTransient<Services.Receipts.IDebtReceiptService, Services.Receipts.DebtReceiptService>();
+            services.AddTransient<Services.Receipts.IDebtReceiptExportService, Services.Receipts.DebtReceiptExportService>();
+            services.AddTransient<Services.Receipts.IDebtReceiptPrintService, Services.Receipts.DebtReceiptPrintService>();
+            services.AddTransient<Services.Receipts.IOrganizationProfileService, Services.Receipts.OrganizationProfileService>();
             services.AddTransient<IDebtService, DebtService>();
             services.AddTransient<IReportService, ReportService>();
             services.AddTransient<ICreditCardService, CreditCardService>();
             services.AddSingleton<IExportService, ExportService>();
             services.AddSingleton<IDataChangeService, DataChangeService>();
+            services.AddSingleton<Services.Debts.IDebtEditViewModelFactory, Services.Debts.DebtEditViewModelFactory>();
+            services.AddSingleton<Services.Debts.IDebtReceiptViewModelFactory, Services.Debts.DebtReceiptViewModelFactory>();
 
             // Кэш справочников: singleton, используется transient-сервисами
             // категорий/контрагентов/карт; инвалидируется ими при мутациях
@@ -221,7 +285,6 @@ namespace AutoKassa
             services.AddSingleton<ISettingsValidator, SettingsValidator>();
             services.AddSingleton<IAppInfoService, AppInfoService>();
             services.AddSingleton<IBackupCoordinator, BackupCoordinator>();
-            services.AddTransient<ICreditCardSettingsService, CreditCardSettingsService>();
 
             // Облачное резервное копирование на Яндекс Диск (OAuth/PKCE, папка приложения app:/).
             // Состояние (токен, очередь) — Singleton; координатор сериализует расписание проверок.
@@ -272,8 +335,9 @@ namespace AutoKassa
             services.AddTransient<CategoryReportViewModel>();
             services.AddTransient<TransactionDetailReportViewModel>();
             services.AddTransient<DebtReportViewModel>();
-            services.AddSingleton<CounterpartiesViewModel>();
-            services.AddTransient<CounterpartyEditViewModel>();
+            services.AddSingleton<DebtsViewModel>();
+            services.AddTransient<DebtReceiptViewModel>();
+            services.AddTransient<OrganizationProfileEditViewModel>();
             services.AddSingleton<CreditCardsViewModel>();
             services.AddTransient<CreditCardEditViewModel>();
             services.AddTransient<CreditCardRepaymentViewModel>();
@@ -289,6 +353,7 @@ namespace AutoKassa
             services.AddTransient<ChangePasswordView>();
             services.AddTransient<LockScreenView>();
             services.AddTransient<YandexClientIdDialogView>();
+            services.AddTransient<OrganizationProfileEditView>();
 
             services.AddSingleton<MainWindow>(provider =>
             {
@@ -308,21 +373,28 @@ namespace AutoKassa
             // Останавливаем координатор автобэкапа: отменяем активную операцию и ограниченно
             // ждём её завершения, чтобы не рвать выгрузку посреди записи файла.
             var automaticBackup = _serviceProvider?.GetService<IAutomaticBackupService>();
-            if (automaticBackup != null)
-            {
-                try
-                {
-                    automaticBackup.StopAsync().GetAwaiter().GetResult();
-                }
-                catch (Exception ex)
-                {
-                    Log.Error(ex, "Ошибка остановки координатора автобэкапа при выходе");
-                }
-            }
+            var canDisposeProvider = StopAutomaticBackupBeforeExit(automaticBackup);
 
             Log.CloseAndFlush();
-            _serviceProvider?.Dispose();
+            if (canDisposeProvider)
+                _serviceProvider?.Dispose();
             base.OnExit(e);
+        }
+
+        internal static bool StopAutomaticBackupBeforeExit(IAutomaticBackupService? automaticBackup)
+        {
+            if (automaticBackup == null)
+                return true;
+
+            try
+            {
+                return automaticBackup.StopAsync().GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Ошибка остановки координатора автобэкапа при выходе — DI не будет освобождён");
+                return false;
+            }
         }
 
     }

@@ -694,6 +694,21 @@ namespace AutoKassa.Tests.Services
         }
 
         [Fact]
+        public async Task GenerateDebtReportAsync_MaxDateWithoutTime_IncludesWholeLastDay()
+        {
+            var incCat = TestDatabase.SeedIncomeCategory(_ctx);
+            var client = TestDatabase.SeedCounterparty(_ctx, "Клиент последней даты");
+            var lastDay = DateTime.MaxValue.Date;
+            TestDatabase.SeedTransaction(_ctx, incCat.Id, 1500m, OperationType.Income, PaymentType.Debt,
+                lastDay.AddHours(12), counterpartyId: client.Id, debtStatus: DebtStatus.Active);
+
+            var report = await _svc.GenerateDebtReportAsync(lastDay, lastDay, null, null);
+
+            report.Items.Should().ContainSingle(item => item.Amount == 1500m);
+            report.ActiveReceivable.Should().Be(1500m);
+        }
+
+        [Fact]
         public async Task GenerateDebtReportAsync_Totals_IncludeOnlyActiveDebts()
         {
             var incCat = TestDatabase.SeedIncomeCategory(_ctx);

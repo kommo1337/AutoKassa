@@ -38,17 +38,21 @@ namespace AutoKassa.Tests.ViewModels
             _conn.Dispose();
         }
 
-        private TransactionEditViewModel CreateViewModel()
+        private TransactionEditViewModel CreateViewModel(Action<AppSettings>? configureSettings = null, IDataChangeService? dataChangeService = null)
         {
-            var cache = new ReferenceDataCache(_factory, new DataChangeService());
+            var cache = new ReferenceDataCache(_factory, dataChangeService ?? new DataChangeService());
+            var settingsService = new SettingsService(_factory);
+            if (configureSettings != null)
+                configureSettings(settingsService.GetSettings());
             return new TransactionEditViewModel(
                 new TransactionService(_factory),
                 new CategoryService(_factory, cache),
                 new CreditCardService(_factory, cache),
-                new CounterpartyService(_factory, cache),
+                new CounterpartyService(_factory, cache, new FakeDebtReceiptService()),
                 _dialogService,
-                new SettingsService(_factory),
-                _toastService);
+                settingsService,
+                _toastService,
+                dataChangeService);
         }
 
         private async Task<TransactionEditViewModel> CreateInitializedViewModelAsync()
@@ -60,6 +64,21 @@ namespace AutoKassa.Tests.ViewModels
             vm.AmountText = "100";
             vm.SelectedCategory = _category;
             return vm;
+        }
+
+        [Fact]
+        public void InitializeForAdd_UsesConfiguredOperationAndPaymentTypes()
+        {
+            var vm = CreateViewModel(settings =>
+            {
+                settings.DefaultOperationType = (int)OperationType.Income;
+                settings.DefaultPaymentType = (int)PaymentType.NonCash;
+            });
+
+            vm.InitializeForAdd();
+
+            vm.Type.Should().Be(OperationType.Income);
+            vm.SelectedPaymentType.Should().Be(PaymentType.NonCash);
         }
 
         [Fact]
@@ -105,6 +124,49 @@ namespace AutoKassa.Tests.ViewModels
 
             _dialogService.LastConfirmation.Should().BeNull();
             (await _ctx.Transactions.CountAsync()).Should().Be(1);
+        }
+        [Fact]
+        public async Task InitializeForEdit_InactiveOriginalReferences_RemainSelected()
+        {
+            var counterparty = TestDatabase.SeedCounterparty(_ctx, "Исторический");
+            var transaction = TestDatabase.SeedTransaction(
+                _ctx,
+                _category.Id,
+                100m,
+                OperationType.Expense,
+                PaymentType.Debt,
+                counterpartyId: counterparty.Id,
+                debtStatus: DebtStatus.Active);
+            _category.IsActive = false;
+            counterparty.IsActive = false;
+            await _ctx.SaveChangesAsync();
+            using var vm = CreateViewModel();
+
+            vm.InitializeForEdit(transaction);
+            await TestWaitHelper.WaitUntilAsync(() => vm.SelectedCounterparty != null && vm.SelectedCategory?.Id == _category.Id);
+
+            vm.SelectedCategory!.IsActive.Should().BeFalse();
+            vm.SelectedCounterparty!.IsActive.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task DataChanged_DeactivatedCounterparty_ClearsSelectionInsteadOfSavingStaleValue()
+        {
+            var dataChangeService = new DataChangeService();
+            using var vm = CreateViewModel(dataChangeService: dataChangeService);
+            await TestWaitHelper.WaitUntilAsync(() => vm.Categories.Count > 0);
+            var counterparty = TestDatabase.SeedCounterparty(_ctx, "Открытый редактор");
+            dataChangeService.NotifyDataChanged();
+            await TestWaitHelper.WaitUntilAsync(() => vm.AvailableCounterparties.Any(c => c.Id == counterparty.Id));
+            vm.SelectedPaymentType = PaymentType.Debt;
+            vm.SelectedCounterparty = vm.AvailableCounterparties.Single(c => c.Id == counterparty.Id);
+            counterparty.IsActive = false;
+            await _ctx.SaveChangesAsync();
+
+            dataChangeService.NotifyDataChanged();
+            await TestWaitHelper.WaitUntilAsync(() => vm.SelectedCounterparty == null);
+
+            vm.HasErrors.Should().BeTrue();
         }
     }
 }

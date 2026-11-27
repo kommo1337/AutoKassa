@@ -29,7 +29,7 @@ namespace AutoKassa.Tests.ViewModels
         }
 
         private MainWindowViewModel CreateViewModel() =>
-            new MainWindowViewModel(_navigationService, _lockService, _settingsService);
+            new MainWindowViewModel(_navigationService, _lockService);
 
         [Fact]
         public void Constructor_StartsAutoLockTimer()

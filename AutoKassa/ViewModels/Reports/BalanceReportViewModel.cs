@@ -27,7 +27,8 @@ namespace AutoKassa.ViewModels.Reports
             IReportService reportService,
             IExportService exportService,
             IDialogService dialogService,
-            IToastNotificationService toastService) : base(dialogService, toastService)
+            IToastNotificationService toastService,
+            ISettingsService settingsService) : base(dialogService, toastService, settingsService)
         {
             _reportService = reportService;
             _exportService = exportService;
@@ -71,8 +72,10 @@ namespace AutoKassa.ViewModels.Reports
 
         protected override async Task LoadDataAsync(CancellationToken ct = default)
         {
-            Report = await _reportService.GenerateBalanceReportAsync(DateFrom, DateTo, SelectedPaymentType, ct);
+            var report = await _reportService.GenerateBalanceReportAsync(DateFrom, DateTo, SelectedPaymentType, ct);
+            ct.ThrowIfCancellationRequested();
 
+            Report = report;
             UpdateChart();
         }
 

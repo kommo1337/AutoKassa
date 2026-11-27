@@ -76,19 +76,32 @@ namespace AutoKassa.Helpers
 
         public bool CanExecute(object parameter)
         {
-            if (parameter == null && default(T) == null)
-                return _canExecute == null || _canExecute(default);
-            if (parameter is T typed)
-                return _canExecute == null || _canExecute(typed);
-            return _canExecute == null;
+            return TryGetParameterValue(parameter, out var value)
+                && (_canExecute == null || _canExecute(value));
         }
 
         public void Execute(object parameter)
         {
+            if (CanExecute(parameter) && TryGetParameterValue(parameter, out var value))
+                _execute(value);
+        }
+
+        private static bool TryGetParameterValue(object parameter, out T value)
+        {
+            if (parameter == null && default(T) == null)
+            {
+                value = default;
+                return true;
+            }
+
             if (parameter is T typed)
-                _execute(typed);
-            else if (parameter == null && default(T) == null)
-                _execute(default);
+            {
+                value = typed;
+                return true;
+            }
+
+            value = default;
+            return false;
         }
 
         /// <summary>

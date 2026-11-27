@@ -13,12 +13,14 @@ namespace AutoKassa.Tests.Services
     public class DebtServiceTests : IDisposable
     {
         private readonly AppDbContext _ctx;
+        private readonly TestDbContextFactory _factory;
         private readonly Microsoft.Data.Sqlite.SqliteConnection _conn;
         private readonly DebtService _svc;
 
         public DebtServiceTests()
         {
             var (factory, conn) = TestDatabase.CreateWithFactory();
+            _factory = factory;
             _conn = conn;
             _ctx = factory.CreateDbContext();
             _svc = new DebtService(factory);
@@ -117,12 +119,16 @@ namespace AutoKassa.Tests.Services
             await act.Should().ThrowAsync<InvalidOperationException>();
         }
 
-        [Fact]
-        public async Task RepayAsync_DebtPaymentType_ThrowsArgumentException()
+        [Theory]
+        [InlineData(PaymentType.Debt)]
+        [InlineData(PaymentType.CreditCard)]
+        [InlineData((PaymentType)0)]
+        [InlineData((PaymentType)999)]
+        public async Task RepayAsync_UnsupportedPaymentType_ThrowsArgumentException(PaymentType paymentType)
         {
             var debt = CreateDebt(OperationType.Income, 300m);
 
-            Func<Task> act = async () => await _svc.RepayAsync(debt.Id, 100m, PaymentType.Debt, DateTime.Today);
+            Func<Task> act = async () => await _svc.RepayAsync(debt.Id, 100m, paymentType, DateTime.Today);
 
             await act.Should().ThrowAsync<ArgumentException>();
         }
@@ -251,6 +257,81 @@ namespace AutoKassa.Tests.Services
 
             item.Amount.Should().Be(0.3m);
             item.RepaidAmount.Should().Be(0.1m);
+        }
+
+        [Fact]
+        public async Task RepayAsync_FutureDate_ThrowsBeforeWriting()
+        {
+            var debt = CreateDebt(OperationType.Income, 300m);
+
+            Func<Task> act = () => _svc.RepayAsync(
+                debt.Id, 100m, PaymentType.Cash, DateTime.Now.AddDays(1));
+
+            await act.Should().ThrowAsync<ArgumentException>();
+            (await _svc.GetPaymentsAsync(debt.Id)).Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task RepayAsync_ConcurrentPayments_DoNotExceedDebt()
+        {
+            var debt = CreateDebt(OperationType.Income, 1000m);
+            var otherService = new DebtService(_factory);
+
+            var results = await Task.WhenAll(
+                TryRepayAsync(_svc, debt.Id),
+                TryRepayAsync(otherService, debt.Id));
+
+            results.Count(success => success).Should().Be(1);
+            (await _svc.GetRemainingAmountAsync(debt.Id)).Should().Be(300m);
+            (await _svc.GetPaymentsAsync(debt.Id)).Should().ContainSingle(payment => payment.Amount == 700m);
+
+            static async Task<bool> TryRepayAsync(DebtService service, int debtId)
+            {
+                try
+                {
+                    await service.RepayAsync(debtId, 700m, PaymentType.Cash, DateTime.Today);
+                    return true;
+                }
+                catch (InvalidOperationException)
+                {
+                    return false;
+                }
+            }
+        }
+
+        [Fact]
+        public async Task RepayAsync_ReceiptRefreshFailure_DoesNotReportCommittedPaymentAsFailed()
+        {
+            var debt = CreateDebt(OperationType.Income, 500m);
+            var receipts = new FakeDebtReceiptService { RefreshException = new IOException("receipt failed") };
+            var service = new DebtService(_factory, receipts);
+
+            var repayment = await service.RepayAsync(debt.Id, 200m, PaymentType.Cash, DateTime.Today);
+
+            repayment.Id.Should().BeGreaterThan(0);
+            (await service.GetRemainingAmountAsync(debt.Id)).Should().Be(300m);
+            (await service.GetPaymentsAsync(debt.Id)).Should().ContainSingle(payment => payment.TransactionId == repayment.Id);
+        }
+
+        [Fact]
+        public async Task WriteOffAsync_RepaidDebt_ThrowsInvalidOperationException()
+        {
+            var debt = CreateDebt(OperationType.Income, 500m);
+            await _svc.RepayAsync(debt.Id, 500m, PaymentType.Cash, DateTime.Today);
+
+            Func<Task> act = () => _svc.WriteOffAsync(debt.Id);
+
+            await act.Should().ThrowAsync<InvalidOperationException>();
+        }
+
+        [Fact]
+        public async Task GetDebtsAsync_PageOffsetBeyondIntRange_ReturnsEmptyWithoutOverflow()
+        {
+            CreateDebt(OperationType.Income, 100m);
+
+            var debts = await _svc.GetDebtsAsync(pageNumber: int.MaxValue, pageSize: 2);
+
+            debts.Should().BeEmpty();
         }
     }
 }

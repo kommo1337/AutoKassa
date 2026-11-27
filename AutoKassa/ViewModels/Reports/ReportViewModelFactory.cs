@@ -29,5 +29,6 @@ namespace AutoKassa.ViewModels.Reports
         /// <inheritdoc />
         public DebtReportViewModel CreateDebtReportViewModel()
             => _serviceProvider.GetRequiredService<DebtReportViewModel>();
+
     }
 }

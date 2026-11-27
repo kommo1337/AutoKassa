@@ -1,4 +1,4 @@
-﻿using Serilog;
+using Serilog;
 using System.Collections;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -14,20 +14,30 @@ namespace AutoKassa.Helpers
         /// Запускает асинхронную операцию без блокировки конструктора/UI.
         /// Перехватывает и логирует исключения вместо silent fail.
         /// </summary>
-        protected void RunAsync(Func<Task> action, Action<Exception> onError = null)
+        protected async void RunAsync(Func<Task> action, Action<Exception> onError = null)
         {
-            action().ContinueWith(t =>
+            try
             {
-                if (!t.IsFaulted) return;
-                var ex = t.Exception?.GetBaseException();
+                await action().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
                 Log.ForContext(GetType()).Error(
                     ex,
                     "Необработанная ошибка в асинхронной операции [{ViewModel}]",
                     GetType().Name);
 
-                if (onError != null && ex != null)
-                    System.Windows.Application.Current?.Dispatcher?.BeginInvoke(() => onError(ex));
-            }, System.Threading.Tasks.TaskScheduler.Default);
+                if (onError == null) return;
+
+                var dispatcher = System.Windows.Application.Current?.Dispatcher;
+                if (dispatcher != null && !dispatcher.CheckAccess())
+                    dispatcher.BeginInvoke(() => onError(ex));
+                else
+                    onError(ex);
+            }
         }
 
         #region INotifyPropertyChanged

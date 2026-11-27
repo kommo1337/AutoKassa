@@ -480,6 +480,21 @@ namespace AutoKassa.Tests.Services
         }
 
         [Fact]
+        public async Task GetCardWithPurchasesAsync_LoadsPurchaseWithTransactionAndCategory()
+        {
+            var card = SeedCard();
+            var category = TestDatabase.SeedExpenseCategory(_ctx);
+            var transaction = SeedPurchaseTransaction(category.Id, 1250m);
+            await _svc.AddPurchaseAsync(card.Id, transaction.Id, transaction.Amount);
+
+            var result = await _svc.GetCardWithPurchasesAsync(card.Id);
+
+            var purchase = result!.Purchases.Should().ContainSingle().Subject;
+            purchase.Transaction!.Id.Should().Be(transaction.Id);
+            purchase.Transaction.Category!.Id.Should().Be(category.Id);
+        }
+
+        [Fact]
         public async Task GetTotalDebtAsOfAsync_ReplenishmentAfterDate_NotCounted()
         {
             var card = SeedCard(limit: 100000m);

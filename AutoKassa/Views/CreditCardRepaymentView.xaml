@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:converters="clr-namespace:AutoKassa.Helpers.Converters"
              xmlns:enums="clr-namespace:AutoKassa.Models.Enums"
+             xmlns:helpers="clr-namespace:AutoKassa.Helpers"
              Background="Transparent">
 
     <UserControl.Resources>
@@ -27,6 +28,7 @@
                 <TextBox x:Name="AmountTextBox"
                          Text="{Binding AmountText, UpdateSourceTrigger=PropertyChanged}"
                          Padding="12" FontSize="18" FontWeight="SemiBold" Background="Transparent" BorderThickness="0"
+                         helpers:TextBoxPlaceholder.Text="Введите сумму"
                          HorizontalContentAlignment="Center"
                          PreviewTextInput="AmountTextBox_PreviewTextInput"/>
             </Border>
@@ -73,10 +75,37 @@
                 </Grid.ColumnDefinitions>
                 <Button Grid.Column="0" Content="Отмена" Command="{Binding CancelCommand}"
                         Margin="0,0,8,0" Padding="12" FontSize="14" FontWeight="SemiBold"
-                        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextSecondaryBrush}" BorderThickness="0" Cursor="Hand"/>
+                        Background="#F0F2F5" Foreground="#344054" BorderThickness="0" Cursor="Hand">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="{TemplateBinding Background}" CornerRadius="11" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
                 <Button Grid.Column="1" Content="Погасить" Command="{Binding RepayCommand}"
                         Margin="8,0,0,0" Padding="12" FontSize="14" FontWeight="SemiBold"
-                        Background="{StaticResource AccentGreenBrush}" Foreground="White" BorderThickness="0" Cursor="Hand"/>
+                        Background="#22c55e" Foreground="White" BorderThickness="0" Cursor="Hand">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}" CornerRadius="11" Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Background" Value="#CCCCCC"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
             </Grid>
         </StackPanel>
     </Grid>

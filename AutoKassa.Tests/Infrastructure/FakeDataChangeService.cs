@@ -9,8 +9,11 @@ namespace AutoKassa.Tests.Infrastructure
     {
         public event Action? DataChanged;
 
+        public int NotificationCount { get; private set; }
+
         public void NotifyDataChanged()
         {
+            NotificationCount++;
             DataChanged?.Invoke();
         }
     }

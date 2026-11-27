@@ -34,17 +34,7 @@ namespace AutoKassa.Services.Settings
             target.YandexDiskBackupEnabled = source.YandexDiskBackupEnabled;
 
             target.RequirePasswordOnStartup = source.RequirePasswordOnStartup;
-            target.PasswordExpireDays = source.PasswordExpireDays;
 
-            target.CreditCardLimit = source.CreditCardLimit;
-            target.CreditCardCurrentDebt = source.CreditCardCurrentDebt;
-            target.CreditCardInterestRate = source.CreditCardInterestRate;
-            target.CreditCardPaymentDay = source.CreditCardPaymentDay;
-            target.CreditCardLastPaymentDate = source.CreditCardLastPaymentDate;
-            target.CreditCardMinimumPaymentPercent = source.CreditCardMinimumPaymentPercent;
-
-            // Уведомляем UI о каждом изменённом свойстве вместо массового string.Empty.
-            // Это убирает лишний пересчёт скрытых (Collapsed) элементов и ускоряет переключение.
             target.RaisePropertyChanged(nameof(target.AutoLockEnabled));
             target.RaisePropertyChanged(nameof(target.AutoLockMinutes));
             target.RaisePropertyChanged(nameof(target.ShowNotifications));
@@ -64,13 +54,6 @@ namespace AutoKassa.Services.Settings
             target.RaisePropertyChanged(nameof(target.BackupKeepCount));
             target.RaisePropertyChanged(nameof(target.YandexDiskBackupEnabled));
             target.RaisePropertyChanged(nameof(target.RequirePasswordOnStartup));
-            target.RaisePropertyChanged(nameof(target.PasswordExpireDays));
-            target.RaisePropertyChanged(nameof(target.CreditCardLimit));
-            target.RaisePropertyChanged(nameof(target.CreditCardCurrentDebt));
-            target.RaisePropertyChanged(nameof(target.CreditCardInterestRate));
-            target.RaisePropertyChanged(nameof(target.CreditCardPaymentDay));
-            target.RaisePropertyChanged(nameof(target.CreditCardLastPaymentDate));
-            target.RaisePropertyChanged(nameof(target.CreditCardMinimumPaymentPercent));
             target.RaisePropertyChanged(nameof(target.HasUnsavedChanges));
         }
 
@@ -95,19 +78,11 @@ namespace AutoKassa.Services.Settings
 
             target.BackupEnabled = source.BackupEnabled;
             target.AutoBackupDays = source.AutoBackupDays;
-            target.BackupPath = SettingsService.SanitizeBackupPath(source.BackupPath);
+            target.BackupPath = string.IsNullOrWhiteSpace(source.BackupPath) ? null : source.BackupPath.Trim();
             target.BackupKeepCount = source.BackupKeepCount;
             target.YandexDiskBackupEnabled = source.YandexDiskBackupEnabled;
 
             target.RequirePasswordOnStartup = source.RequirePasswordOnStartup;
-            target.PasswordExpireDays = source.PasswordExpireDays;
-
-            target.CreditCardLimit = source.CreditCardLimit;
-            target.CreditCardCurrentDebt = source.CreditCardCurrentDebt;
-            target.CreditCardInterestRate = source.CreditCardInterestRate;
-            target.CreditCardPaymentDay = source.CreditCardPaymentDay;
-            target.CreditCardLastPaymentDate = source.CreditCardLastPaymentDate;
-            target.CreditCardMinimumPaymentPercent = source.CreditCardMinimumPaymentPercent;
         }
 
         /// <inheritdoc />
@@ -116,6 +91,7 @@ namespace AutoKassa.Services.Settings
             return new AppSettings
             {
                 Id = source.Id,
+                Version = source.Version,
                 PasswordHash = source.PasswordHash,
                 SecurityQuestionId = source.SecurityQuestionId,
                 SecurityAnswerHash = source.SecurityAnswerHash,

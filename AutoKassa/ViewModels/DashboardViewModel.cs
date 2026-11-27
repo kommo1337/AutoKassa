@@ -375,12 +375,12 @@ namespace AutoKassa.ViewModels
             }
         }
 
-        public string TotalCreditLimitFormatted => $"{TotalCreditLimit:N0} ₽";
-        public string TotalCreditUsedFormatted => $"{TotalCreditUsed:N0} ₽";
-        public string TotalCreditAvailableFormatted => $"{TotalCreditAvailable:N0} ₽";
-        public string TotalCreditDebtFormatted => $"{TotalCreditDebt:N0} ₽";
+        public string TotalCreditLimitFormatted => $"{TotalCreditLimit:N2} ₽";
+        public string TotalCreditUsedFormatted => $"{TotalCreditUsed:N2} ₽";
+        public string TotalCreditAvailableFormatted => $"{TotalCreditAvailable:N2} ₽";
+        public string TotalCreditDebtFormatted => $"{TotalCreditDebt:N2} ₽";
         public string NextCreditPaymentDateFormatted => NextCreditPaymentDate?.ToString("dd.MM.yyyy") ?? "—";
-        public string NextCreditPaymentAmountFormatted => $"{NextCreditPaymentAmount:N0} ₽";
+        public string NextCreditPaymentAmountFormatted => $"{NextCreditPaymentAmount:N2} ₽";
 
         /// <summary>
         /// Процент использования кредитного лимита (для ProgressBar)
@@ -614,8 +614,8 @@ namespace AutoKassa.ViewModels
         }
 
         public string TodayBalanceFormatted =>
-            TodayBalance > 0 ? $"+{TodayBalance:N0} ₽" :
-            TodayBalance < 0 ? $"{TodayBalance:N0} ₽" : "0 ₽";
+            TodayBalance > 0 ? $"+{TodayBalance:N2} ₽" :
+            TodayBalance < 0 ? $"{TodayBalance:N2} ₽" : "0 ₽";
 
         #endregion
 
@@ -865,7 +865,9 @@ namespace AutoKassa.ViewModels
             var t = transaction ?? SelectedTransaction;
             if (t == null) return;
 
-            await _transactionCoordinator.DeleteAsync(t, LoadDataAsync);
+            if (!await _transactionCoordinator.DeleteAsync(t, LoadDataAsync))
+                return;
+
             RecentTransactions.Remove(t);
             HasTransactions = RecentTransactions.Any();
             await LoadDataAsync();

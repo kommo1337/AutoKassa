@@ -53,6 +53,10 @@ namespace AutoKassa.Services
         /// </summary>
         public DbSet<DebtPayment> DebtPayments { get; set; }
 
+        public DbSet<DebtReceipt> DebtReceipts { get; set; }
+
+        public DbSet<OrganizationProfile> OrganizationProfiles { get; set; }
+
         /// <summary>
         /// Таблица связей операций-погашений кредитных карт и покупок
         /// </summary>
@@ -67,6 +71,12 @@ namespace AutoKassa.Services
         public static string GetDatabasePath() =>
             System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "AutoKassa.db");
 
+        public static string GetConnectionString() => new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+        {
+            DataSource = GetDatabasePath(),
+            DefaultTimeout = 5
+        }.ToString();
+
         /// <summary>
         /// Резервная конфигурация для design-time (dotnet ef) и прямого создания контекста.
         /// В приложении опции задаются при регистрации в App.ConfigureServices:
@@ -76,7 +86,7 @@ namespace AutoKassa.Services
         {
             if (!optionsBuilder.IsConfigured)
             {
-                optionsBuilder.UseSqlite($"Data Source={GetDatabasePath()}");
+                optionsBuilder.UseSqlite(GetConnectionString());
             }
         }
 
@@ -210,6 +220,19 @@ namespace AutoKassa.Services
             modelBuilder.Entity<DebtPayment>()
                 .HasIndex(dp => dp.RepaymentTransactionId)
                 .HasDatabaseName("IX_DebtPayment_RepaymentTransactionId");
+
+            modelBuilder.Entity<DebtReceipt>()
+                .HasOne(r => r.DebtTransaction)
+                .WithOne()
+                .HasForeignKey<DebtReceipt>(r => r.DebtTransactionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<DebtReceipt>()
+                .HasIndex(r => r.DebtTransactionId)
+                .IsUnique()
+                .HasDatabaseName("IX_DebtReceipt_DebtTransactionId");
+
+            modelBuilder.Entity<OrganizationProfile>().HasData(new OrganizationProfile { Id = 1 });
 
             // ========== TRANSACTION ==========
 

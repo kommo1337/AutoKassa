@@ -26,7 +26,7 @@ namespace AutoKassa.Tests.Services
                 var services = new ServiceCollection();
                 services.AddPooledDbContextFactory<AppDbContext>(options =>
                 {
-                    options.UseSqlite($"Data Source={dbPath}");
+                    options.UseSqlite(new SqliteConnectionStringBuilder { DataSource = dbPath, DefaultTimeout = 5 }.ToString());
                     options.AddInterceptors(new SqlitePragmaInterceptor());
                 });
                 using var provider = services.BuildServiceProvider();

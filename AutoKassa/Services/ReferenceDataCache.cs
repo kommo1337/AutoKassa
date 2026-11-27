@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -21,12 +22,18 @@ namespace AutoKassa.Services
     /// </summary>
     public class ReferenceDataCache
     {
+        private sealed class CacheEntry<T>
+        {
+            public readonly object Sync = new();
+            public List<T> Items;
+            public int Generation;
+        }
+
         private readonly IDbContextFactory<AppDbContext> _contextFactory;
         private readonly SemaphoreSlim _loadLock = new(1, 1);
-
-        private List<Category> _categories;
-        private List<Counterparty> _counterparties;
-        private List<CreditCard> _creditCards;
+        private readonly CacheEntry<Category> _categories = new();
+        private readonly CacheEntry<Counterparty> _counterparties = new();
+        private readonly CacheEntry<CreditCard> _creditCards = new();
 
         public ReferenceDataCache(
             IDbContextFactory<AppDbContext> contextFactory,
@@ -47,84 +54,75 @@ namespace AutoKassa.Services
             InvalidateCreditCards();
         }
 
-        public void InvalidateCategories() => _categories = null;
-        public void InvalidateCounterparties() => _counterparties = null;
-        public void InvalidateCreditCards() => _creditCards = null;
+        public void InvalidateCategories() => Invalidate(_categories);
+        public void InvalidateCounterparties() => Invalidate(_counterparties);
+        public void InvalidateCreditCards() => Invalidate(_creditCards);
 
         /// <summary>
         /// Все категории без сортировки (клоны); порядок задаёт вызывающий сервис
         /// </summary>
-        public async Task<List<Category>> GetCategoriesAsync()
-        {
-            if (_categories != null)
-                return _categories.Select(Clone).ToList();
-
-            await _loadLock.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                if (_categories == null)
-                {
-                    await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
-                    _categories = await context.Categories
-                        .AsNoTracking()
-                        .ToListAsync()
-                        .ConfigureAwait(false);
-                }
-                return _categories.Select(Clone).ToList();
-            }
-            finally
-            {
-                _loadLock.Release();
-            }
-        }
+        public Task<List<Category>> GetCategoriesAsync() => GetAsync(
+            _categories,
+            context => context.Categories.AsNoTracking().ToListAsync(),
+            Clone);
 
         /// <summary>
         /// Все контрагенты без сортировки (клоны); порядок задаёт вызывающий сервис
         /// </summary>
-        public async Task<List<Counterparty>> GetCounterpartiesAsync()
-        {
-            if (_counterparties != null)
-                return _counterparties.Select(Clone).ToList();
-
-            await _loadLock.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                if (_counterparties == null)
-                {
-                    await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
-                    _counterparties = await context.Counterparties
-                        .AsNoTracking()
-                        .ToListAsync()
-                        .ConfigureAwait(false);
-                }
-                return _counterparties.Select(Clone).ToList();
-            }
-            finally
-            {
-                _loadLock.Release();
-            }
-        }
+        public Task<List<Counterparty>> GetCounterpartiesAsync() => GetAsync(
+            _counterparties,
+            context => context.Counterparties.AsNoTracking().ToListAsync(),
+            Clone);
 
         /// <summary>
         /// Все кредитные карты без сортировки (клоны); порядок задаёт вызывающий сервис
         /// </summary>
-        public async Task<List<CreditCard>> GetCreditCardsAsync()
+        public Task<List<CreditCard>> GetCreditCardsAsync() => GetAsync(
+            _creditCards,
+            context => context.CreditCards.AsNoTracking().ToListAsync(),
+            Clone);
+
+        private static void Invalidate<T>(CacheEntry<T> entry)
         {
-            if (_creditCards != null)
-                return _creditCards.Select(Clone).ToList();
+            lock (entry.Sync)
+            {
+                entry.Generation++;
+                entry.Items = null;
+            }
+        }
+
+        private async Task<List<T>> GetAsync<T>(
+            CacheEntry<T> entry,
+            Func<AppDbContext, Task<List<T>>> load,
+            Func<T, T> clone)
+        {
+            lock (entry.Sync)
+            {
+                if (entry.Items != null)
+                    return entry.Items.Select(clone).ToList();
+            }
 
             await _loadLock.WaitAsync().ConfigureAwait(false);
             try
             {
-                if (_creditCards == null)
+                int generation;
+                lock (entry.Sync)
                 {
-                    await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
-                    _creditCards = await context.CreditCards
-                        .AsNoTracking()
-                        .ToListAsync()
-                        .ConfigureAwait(false);
+                    if (entry.Items != null)
+                        return entry.Items.Select(clone).ToList();
+                    generation = entry.Generation;
                 }
-                return _creditCards.Select(Clone).ToList();
+
+                await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+                var loaded = await load(context).ConfigureAwait(false);
+
+                lock (entry.Sync)
+                {
+                    if (entry.Generation == generation)
+                        entry.Items = loaded;
+                }
+
+                return loaded.Select(clone).ToList();
             }
             finally
             {
@@ -148,6 +146,7 @@ namespace AutoKassa.Services
         {
             Id = c.Id,
             Name = c.Name,
+            Version = c.Version,
             Type = c.Type,
             Phone = c.Phone,
             Notes = c.Notes,

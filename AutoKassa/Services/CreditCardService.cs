@@ -63,19 +63,24 @@ namespace AutoKassa.Services
         /// </summary>
         public async Task<CreditCard?> GetCardWithPurchasesAsync(int id, CancellationToken ct = default)
         {
-            await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
-            // Filtered Include: только последние MaxCardPurchases покупок вместо всей истории.
-            // Полная DTO-проекция невозможна без смены контракта ICreditCardService,
-            // а UI (CreditCardsView.xaml) биндится к полям CreditCardPurchase.
-            return await context.CreditCards
+            await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var card = await context.CreditCards
                 .AsNoTracking()
-                .Include(c => c.Purchases
-                    .OrderByDescending(p => p.PurchaseDate)
-                    .Take(MaxCardPurchases))
-                .ThenInclude(p => p.Transaction)
-                .ThenInclude(t => t!.Category)
                 .FirstOrDefaultAsync(c => c.Id == id, ct)
                 .ConfigureAwait(false);
+            if (card == null)
+                return null;
+
+            card.Purchases = await context.CreditCardPurchases
+                .AsNoTracking()
+                .Where(p => p.CreditCardId == id)
+                .Include(p => p.Transaction)
+                .ThenInclude(t => t!.Category)
+                .OrderByDescending(p => p.PurchaseDate)
+                .Take(MaxCardPurchases)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            return card;
         }
 
         /// <summary>
@@ -132,6 +137,7 @@ namespace AutoKassa.Services
             existing.InterestRate = card.InterestRate;
             existing.StatementDay = card.StatementDay;
             existing.PaymentDay = card.PaymentDay;
+            existing.LastPaymentDate = card.LastPaymentDate;
             existing.MinimumPaymentPercent = card.MinimumPaymentPercent;
             existing.InitialDebt = card.InitialDebt;
             existing.IsActive = card.IsActive;
@@ -429,8 +435,8 @@ namespace AutoKassa.Services
             string? description = null,
             CancellationToken ct = default)
         {
-            if (amount <= 0)
-                throw new ArgumentException("Сумма погашения должна быть больше нуля", nameof(amount));
+            if (amount <= 0 || amount > FinancialLimits.MaxAmount)
+                throw new ArgumentException($"Сумма погашения должна быть больше нуля и не превышать {FinancialLimits.MaxAmount}", nameof(amount));
 
             if (paymentType != PaymentType.Cash && paymentType != PaymentType.NonCash)
                 throw new ArgumentException("Погашение кредитной карты возможно только наличными или безналичными", nameof(paymentType));
@@ -585,11 +591,11 @@ namespace AutoKassa.Services
             if (card.BankName?.Length > 100)
                 throw new ArgumentException("Название банка не должно превышать 100 символов", nameof(card));
 
-            if (card.Limit < 0)
-                throw new ArgumentException("Кредитный лимит не может быть отрицательным", nameof(card));
+            if (card.Limit < 0 || card.Limit > FinancialLimits.MaxAmount)
+                throw new ArgumentException($"Кредитный лимит должен быть в диапазоне 0–{FinancialLimits.MaxAmount}", nameof(card));
 
-            if (card.InitialDebt < 0)
-                throw new ArgumentException("Начальный долг не может быть отрицательным", nameof(card));
+            if (card.InitialDebt < 0 || card.InitialDebt > FinancialLimits.MaxAmount)
+                throw new ArgumentException($"Начальный долг должен быть в диапазоне 0–{FinancialLimits.MaxAmount}", nameof(card));
 
             if (card.MinimumPaymentPercent < 0 || card.MinimumPaymentPercent > 100)
                 throw new ArgumentException("Процент минимального платежа должен быть в диапазоне 0–100", nameof(card));

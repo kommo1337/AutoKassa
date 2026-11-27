@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using AutoKassa.Models.Enums;
 
 namespace AutoKassa.Models.Reports
@@ -37,6 +37,11 @@ namespace AutoKassa.Models.Reports
         /// Текущий статус долга
         /// </summary>
         public DebtStatus Status { get; set; }
+
+        public DateTime? DebtDueDate { get; set; }
+
+        public bool IsOverdue => Status == DebtStatus.Active && RemainingAmount > 0
+            && DebtDueDate.HasValue && DebtDueDate.Value.Date < DateTime.Today;
 
         /// <summary>
         /// Направление долга (Income = нам должны, Expense = мы должны)

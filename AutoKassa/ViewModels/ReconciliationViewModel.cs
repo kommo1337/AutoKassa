@@ -14,7 +14,7 @@ namespace AutoKassa.ViewModels
     public class ReconciliationViewModel : ViewModelBase
     {
         private readonly IReportService _reportService;
-        private readonly CancellationTokenSource _cts;
+        private CancellationTokenSource _cts;
 
         private DateTime _reconciliationDate;
         private decimal _cashAmount;
@@ -161,17 +161,29 @@ namespace AutoKassa.ViewModels
         /// </summary>
         private void LoadDataAsync()
         {
+            var cts = new CancellationTokenSource();
+            var oldCts = Interlocked.Exchange(ref _cts, cts);
+            oldCts?.Cancel();
+            oldCts?.Dispose();
+            var requestedDate = ReconciliationDate;
+
             RunAsync(async () =>
             {
                 IsLoading = true;
                 try
                 {
-                    var data = await _reportService.GetReconciliationDataAsync(ReconciliationDate, _cts.Token);
-                    ApplyData(data);
+                    var data = await _reportService.GetReconciliationDataAsync(requestedDate, cts.Token);
+                    cts.Token.ThrowIfCancellationRequested();
+                    if (ReferenceEquals(_cts, cts) && ReconciliationDate == requestedDate)
+                        ApplyData(data);
+                }
+                catch (OperationCanceledException)
+                {
                 }
                 finally
                 {
-                    IsLoading = false;
+                    if (ReferenceEquals(_cts, cts))
+                        IsLoading = false;
                 }
             });
         }

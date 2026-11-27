@@ -21,7 +21,7 @@ namespace AutoKassa.Tests.Services
             var (factory, conn) = TestDatabase.CreateWithFactory();
             _conn = conn;
             _ctx = factory.CreateDbContext();
-            _svc = new CounterpartyService(factory, new ReferenceDataCache(factory, new DataChangeService()));
+            _svc = new CounterpartyService(factory, new ReferenceDataCache(factory, new DataChangeService()), new FakeDebtReceiptService());
         }
 
         public void Dispose()

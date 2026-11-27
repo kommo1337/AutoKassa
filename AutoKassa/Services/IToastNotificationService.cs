@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 
 namespace AutoKassa.Services
 {
@@ -30,11 +31,11 @@ namespace AutoKassa.Services
         /// <summary>
         /// Показать уведомление об удалении с кнопкой «Отменить»
         /// </summary>
-        void ShowDeleteWithUndo(string message, Action undoAction);
+        void ShowDeleteWithUndo(string message, Func<Task> undoAction);
 
         /// <summary>
         /// Показать уведомление с кнопкой действия (например «Открыть»)
         /// </summary>
-        void ShowWithAction(string message, string actionText, Action action, ToastType type = ToastType.Success);
+        void ShowWithAction(string message, string actionText, Func<Task> action, ToastType type = ToastType.Success);
     }
 }

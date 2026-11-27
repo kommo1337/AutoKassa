@@ -284,7 +284,7 @@ namespace AutoKassa.Tests.Services
         }
 
         [Fact]
-        public async Task GetOperationCountAsync_CountsOnlyNonDeletedTransactions()
+        public async Task GetOperationCountAsync_CountsAllTransactionsIncludingDeleted()
         {
             var cat = TestDatabase.SeedExpenseCategory(_ctx, "Счётная");
             TestDatabase.SeedTransaction(_ctx, cat.Id, 100m);
@@ -295,7 +295,7 @@ namespace AutoKassa.Tests.Services
 
             var count = await _svc.GetOperationCountAsync(cat.Id);
 
-            count.Should().Be(2);
+            count.Should().Be(3);
         }
 
         [Fact]

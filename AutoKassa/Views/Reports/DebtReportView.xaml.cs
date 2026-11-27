@@ -1,15 +1,11 @@
 using System.Windows.Controls;
 
-namespace AutoKassa.Views.Reports
+namespace AutoKassa.Views.Reports;
+
+public partial class DebtReportView : UserControl
 {
-    /// <summary>
-    /// Interaction logic for DebtReportView
-    /// </summary>
-    public partial class DebtReportView : UserControl
+    public DebtReportView()
     {
-        public DebtReportView()
-        {
-            InitializeComponent();
-        }
+        InitializeComponent();
     }
 }

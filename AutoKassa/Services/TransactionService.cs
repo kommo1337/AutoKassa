@@ -1,5 +1,6 @@
 using AutoKassa.Models;
 using AutoKassa.Models.Enums;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 
@@ -115,22 +116,25 @@ namespace AutoKassa.Services
         /// </summary>
         public async Task<Transaction> AddAsync(Transaction transaction, CancellationToken ct = default)
         {
-            if (transaction.Amount <= 0)
-                throw new ArgumentException("Сумма операции должна быть больше нуля", nameof(transaction));
+            if (transaction.Amount <= 0 || transaction.Amount > FinancialLimits.MaxAmount)
+                throw new ArgumentException($"Сумма операции должна быть больше нуля и не превышать {FinancialLimits.MaxAmount}", nameof(transaction));
 
             if (transaction.Description?.Length > MaxDescriptionLength)
                 throw new ArgumentException($"Описание не должно превышать {MaxDescriptionLength} символов", nameof(transaction));
 
             await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            await using var dbTransaction = await context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using var dbTransaction = await BeginWriteTransactionAsync(context, ct).ConfigureAwait(false);
 
             var category = await context.Categories
                 .FirstOrDefaultAsync(c => c.Id == transaction.CategoryId, ct)
                 .ConfigureAwait(false);
             if (category == null || !category.IsActive)
                 throw new InvalidOperationException($"Категория ID={transaction.CategoryId} не найдена или неактивна");
+            if (transaction.PaymentType == PaymentType.Debt && category.Type != transaction.Type)
+                throw new InvalidOperationException("Категория не соответствует типу долга");
 
-            var isCreditCardRepayment = category.Name == CreditCardService.RepaymentCategoryName
+            var isCreditCardRepayment = transaction.PaymentType != PaymentType.Debt
+                                        && category.Name == CreditCardService.RepaymentCategoryName
                                         && transaction.CreditCardId.HasValue;
 
             // Погашение кредитной карты создаётся в том же контексте и транзакции,
@@ -154,6 +158,13 @@ namespace AutoKassa.Services
                 if (!transaction.CounterpartyId.HasValue)
                     throw new InvalidOperationException("Для долговой операции необходимо выбрать контрагента");
 
+                var counterpartyExists = await context.Counterparties
+                    .AnyAsync(c => c.Id == transaction.CounterpartyId.Value && c.IsActive, ct)
+                    .ConfigureAwait(false);
+                if (!counterpartyExists)
+                    throw new InvalidOperationException("Контрагент не найден или неактивен. Выберите активного контрагента.");
+
+                transaction.CreditCardId = null;
                 transaction.DebtStatus = DebtStatus.Active;
             }
             else
@@ -201,20 +212,22 @@ namespace AutoKassa.Services
         /// </summary>
         public async Task UpdateAsync(Transaction transaction, CancellationToken ct = default)
         {
-            if (transaction.Amount <= 0)
-                throw new ArgumentException("Сумма операции должна быть больше нуля", nameof(transaction));
+            if (transaction.Amount <= 0 || transaction.Amount > FinancialLimits.MaxAmount)
+                throw new ArgumentException($"Сумма операции должна быть больше нуля и не превышать {FinancialLimits.MaxAmount}", nameof(transaction));
 
             if (transaction.Description?.Length > MaxDescriptionLength)
                 throw new ArgumentException($"Описание не должно превышать {MaxDescriptionLength} символов", nameof(transaction));
 
             await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            await using var dbTransaction = await context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using var dbTransaction = await BeginWriteTransactionAsync(context, ct).ConfigureAwait(false);
 
-            var categoryExists = await context.Categories
-                .AnyAsync(c => c.Id == transaction.CategoryId && c.IsActive, ct)
+            var category = await context.Categories.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == transaction.CategoryId, ct)
                 .ConfigureAwait(false);
-            if (!categoryExists)
+            if (category == null || !category.IsActive)
                 throw new InvalidOperationException($"Категория ID={transaction.CategoryId} не найдена или неактивна");
+            if (transaction.PaymentType == PaymentType.Debt && category.Type != transaction.Type)
+                throw new InvalidOperationException("Категория не соответствует типу долга");
 
             // Каждый вызов использует свой DbContext (unit of work), поэтому конфликтов
             // отслеживания быть не может. Загружаем сущность явно и обновляем поля.
@@ -234,6 +247,7 @@ namespace AutoKassa.Services
             var oldPaymentType = existing.PaymentType;
             var oldCreditCardId = existing.CreditCardId;
             var oldCategoryId = existing.CategoryId;
+            var oldCounterpartyId = existing.CounterpartyId;
             var oldAmount = existing.Amount;
 
             existing.Date = transaction.Date;
@@ -243,6 +257,7 @@ namespace AutoKassa.Services
             existing.CategoryId = transaction.CategoryId;
             existing.CreditCardId = transaction.CreditCardId;
             existing.CounterpartyId = transaction.CounterpartyId;
+            existing.DebtDueDate = transaction.DebtDueDate;
             existing.Description = transaction.Description;
             existing.UpdatedAt = DateTime.Now;
 
@@ -252,14 +267,29 @@ namespace AutoKassa.Services
                 if (!existing.CounterpartyId.HasValue)
                     throw new InvalidOperationException("Для долговой операции необходимо выбрать контрагента");
 
-                // Если операция ранее не была долгом — устанавливаем статус Active
-                if (existing.DebtStatus == DebtStatus.NotDebt)
-                    existing.DebtStatus = DebtStatus.Active;
+                var counterpartyExists = await context.Counterparties
+                    .AnyAsync(c => c.Id == existing.CounterpartyId.Value
+                        && (c.IsActive || (oldPaymentType == PaymentType.Debt && c.Id == oldCounterpartyId)), ct)
+                    .ConfigureAwait(false);
+                if (!counterpartyExists)
+                    throw new InvalidOperationException("Контрагент не найден или неактивен. Выберите активного контрагента.");
+
+                var repaid = await context.DebtPayments.AsNoTracking()
+                    .Where(dp => dp.DebtTransactionId == existing.Id && !dp.RepaymentTransaction.IsDeleted)
+                    .SumAsync(dp => (decimal?)dp.Amount, ct)
+                    .ConfigureAwait(false) ?? 0m;
+                if (existing.Amount < repaid)
+                    throw new InvalidOperationException($"Сумма долга не может быть меньше уже погашенной суммы ({repaid:N2})");
+
+                existing.CreditCardId = null;
+                if (existing.DebtStatus != DebtStatus.WrittenOff)
+                    existing.DebtStatus = repaid >= existing.Amount ? DebtStatus.Repaid : DebtStatus.Active;
             }
             else
             {
                 existing.DebtStatus = DebtStatus.NotDebt;
                 existing.CounterpartyId = null;
+                existing.DebtDueDate = null;
 
                 // При смене типа операции с долга на обычную удаляем связи с погашениями
                 var debtPayments = await context.DebtPayments
@@ -297,14 +327,15 @@ namespace AutoKassa.Services
         public async Task DeleteAsync(int id, CancellationToken ct = default)
         {
             await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            await using var dbTransaction = await context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using var dbTransaction = await BeginWriteTransactionAsync(context, ct).ConfigureAwait(false);
 
             var transaction = await context.Transactions.FindAsync(new object[] { id }, ct).ConfigureAwait(false);
             if (transaction == null)
                 return;
 
+            var now = DateTime.Now;
             transaction.IsDeleted = true;
-            transaction.UpdatedAt = DateTime.Now;
+            transaction.UpdatedAt = now;
 
             // При удалении операции по кредитной карте удаляем связанную покупку.
             // Связанные CreditCardPayment удаляются каскадно.
@@ -347,10 +378,11 @@ namespace AutoKassa.Services
 
                 foreach (var debtPayment in debtPayments)
                 {
-                    if (debtPayment.RepaymentTransaction != null)
+                    if (debtPayment.RepaymentTransaction != null && !debtPayment.RepaymentTransaction.IsDeleted)
                     {
+                        debtPayment.IsDeletedWithDebt = true;
                         debtPayment.RepaymentTransaction.IsDeleted = true;
-                        debtPayment.RepaymentTransaction.UpdatedAt = DateTime.Now;
+                        debtPayment.RepaymentTransaction.UpdatedAt = now;
                     }
                 }
             }
@@ -395,7 +427,7 @@ namespace AutoKassa.Services
                 return;
 
             await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            await using var dbTransaction = await context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using var dbTransaction = await BeginWriteTransactionAsync(context, ct).ConfigureAwait(false);
 
             var transactions = await context.Transactions
                 .Where(t => idList.Contains(t.Id))
@@ -467,6 +499,7 @@ namespace AutoKassa.Services
                 {
                     if (debtPayment.RepaymentTransaction != null && !debtPayment.RepaymentTransaction.IsDeleted)
                     {
+                        debtPayment.IsDeletedWithDebt = true;
                         debtPayment.RepaymentTransaction.IsDeleted = true;
                         debtPayment.RepaymentTransaction.UpdatedAt = now;
                     }
@@ -510,7 +543,7 @@ namespace AutoKassa.Services
         public async Task RestoreAsync(int id, CancellationToken ct = default)
         {
             await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            await using var dbTransaction = await context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using var dbTransaction = await BeginWriteTransactionAsync(context, ct).ConfigureAwait(false);
 
             var transaction = await context.Transactions
                 .Include(t => t.Category)
@@ -566,8 +599,11 @@ namespace AutoKassa.Services
 
                 foreach (var debtPayment in debtPayments)
                 {
-                    if (debtPayment.RepaymentTransaction != null)
+                    if (debtPayment.RepaymentTransaction != null
+                        && debtPayment.RepaymentTransaction.IsDeleted
+                        && debtPayment.IsDeletedWithDebt)
                     {
+                        debtPayment.IsDeletedWithDebt = false;
                         debtPayment.RepaymentTransaction.IsDeleted = false;
                         debtPayment.RepaymentTransaction.UpdatedAt = DateTime.Now;
                     }
@@ -617,6 +653,8 @@ namespace AutoKassa.Services
                 debtRepaymentLink = await context.DebtPayments
                     .FirstOrDefaultAsync(dp => dp.RepaymentTransactionId == id, ct)
                     .ConfigureAwait(false);
+                if (debtRepaymentLink != null)
+                    debtRepaymentLink.IsDeletedWithDebt = false;
             }
 
             // Сохраняем восстановление операции и связей, чтобы последующий
@@ -626,10 +664,12 @@ namespace AutoKassa.Services
             // 5. Пересчёт статусов связанных долгов после восстановления погашений.
             if (transaction.PaymentType == PaymentType.Debt)
             {
+                await ValidateDebtRestorationAsync(context, id, allowWrittenOff: true, ct).ConfigureAwait(false);
                 await RecalculateDebtStatusInContextAsync(context, id, ct).ConfigureAwait(false);
             }
             else if (debtRepaymentLink != null)
             {
+                await ValidateDebtRestorationAsync(context, debtRepaymentLink.DebtTransactionId, allowWrittenOff: false, ct).ConfigureAwait(false);
                 await RecalculateDebtStatusInContextAsync(context, debtRepaymentLink.DebtTransactionId, ct).ConfigureAwait(false);
             }
 
@@ -653,7 +693,7 @@ namespace AutoKassa.Services
                 return;
 
             await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            await using var dbTransaction = await context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using var dbTransaction = await BeginWriteTransactionAsync(context, ct).ConfigureAwait(false);
 
             var transactions = await context.Transactions
                 .Include(t => t.Category)
@@ -669,6 +709,10 @@ namespace AutoKassa.Services
 
             // Статусы долгов пересчитываем один раз на долг после восстановления всех операций
             var debtIdsToRecalculate = new HashSet<int>();
+            var debtIdsBeingRestored = transactions
+                .Where(t => t.PaymentType == PaymentType.Debt)
+                .Select(t => t.Id)
+                .ToHashSet();
 
             foreach (var transaction in transactions)
             {
@@ -719,8 +763,11 @@ namespace AutoKassa.Services
 
                     foreach (var debtPayment in debtPayments)
                     {
-                        if (debtPayment.RepaymentTransaction != null && debtPayment.RepaymentTransaction.IsDeleted)
+                        if (debtPayment.RepaymentTransaction != null
+                            && debtPayment.RepaymentTransaction.IsDeleted
+                            && debtPayment.IsDeletedWithDebt)
                         {
+                            debtPayment.IsDeletedWithDebt = false;
                             debtPayment.RepaymentTransaction.IsDeleted = false;
                             debtPayment.RepaymentTransaction.UpdatedAt = now;
                         }
@@ -774,7 +821,10 @@ namespace AutoKassa.Services
                         .ConfigureAwait(false);
 
                     if (debtRepaymentLink != null)
+                    {
+                        debtRepaymentLink.IsDeletedWithDebt = false;
                         debtIdsToRecalculate.Add(debtRepaymentLink.DebtTransactionId);
+                    }
                 }
 
                 // Сохраняем после каждой операции, чтобы последующие операции пакета
@@ -787,6 +837,8 @@ namespace AutoKassa.Services
             // 5. Пересчёт статусов связанных долгов после восстановления — по одному разу на долг.
             foreach (var debtId in debtIdsToRecalculate)
             {
+                await ValidateDebtRestorationAsync(
+                    context, debtId, debtIdsBeingRestored.Contains(debtId), ct).ConfigureAwait(false);
                 await RecalculateDebtStatusInContextAsync(context, debtId, ct).ConfigureAwait(false);
             }
 
@@ -942,8 +994,8 @@ namespace AutoKassa.Services
         /// </summary>
         private async Task<Transaction> CreateCreditCardRepaymentInContextAsync(AppDbContext context, Transaction transaction, CancellationToken ct = default)
         {
-            if (transaction.Amount <= 0)
-                throw new ArgumentException("Сумма операции должна быть больше нуля", nameof(transaction));
+            if (transaction.Amount <= 0 || transaction.Amount > FinancialLimits.MaxAmount)
+                throw new ArgumentException($"Сумма операции должна быть больше нуля и не превышать {FinancialLimits.MaxAmount}", nameof(transaction));
 
             if (transaction.Description?.Length > MaxDescriptionLength)
                 throw new ArgumentException($"Описание не должно превышать {MaxDescriptionLength} символов", nameof(transaction));
@@ -1030,6 +1082,36 @@ namespace AutoKassa.Services
             // DistributeRepaymentAsync также обновляет LastPaymentDate карты
             await CreditCardOperationHelper.DistributeRepaymentAsync(
                 context, transaction.Id, card.Id, transaction.Amount, ct).ConfigureAwait(false);
+        }
+
+        private static async Task<SqliteTransaction> BeginWriteTransactionAsync(AppDbContext context, CancellationToken ct)
+        {
+            await context.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+            var transaction = ((SqliteConnection)context.Database.GetDbConnection()).BeginTransaction(deferred: false);
+            await context.Database.UseTransactionAsync(transaction, ct).ConfigureAwait(false);
+            return transaction;
+        }
+
+        private static async Task ValidateDebtRestorationAsync(
+            AppDbContext context,
+            int debtTransactionId,
+            bool allowWrittenOff,
+            CancellationToken ct)
+        {
+            var debt = await context.Transactions.AsNoTracking()
+                .FirstOrDefaultAsync(t => t.Id == debtTransactionId, ct)
+                .ConfigureAwait(false);
+            if (debt == null || debt.IsDeleted || debt.PaymentType != PaymentType.Debt)
+                throw new InvalidOperationException("Нельзя восстановить погашение: связанный долг удалён или не существует");
+            if (!allowWrittenOff && debt.DebtStatus == DebtStatus.WrittenOff)
+                throw new InvalidOperationException("Нельзя восстановить погашение списанного долга");
+
+            var repaid = await context.DebtPayments.AsNoTracking()
+                .Where(dp => dp.DebtTransactionId == debtTransactionId && !dp.RepaymentTransaction.IsDeleted)
+                .SumAsync(dp => (decimal?)dp.Amount, ct)
+                .ConfigureAwait(false) ?? 0m;
+            if (repaid > debt.Amount)
+                throw new InvalidOperationException("Восстановление погашения приведёт к превышению суммы долга");
         }
 
         /// <summary>

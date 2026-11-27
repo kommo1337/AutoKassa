@@ -23,7 +23,7 @@ public sealed class ScannedViewModel
 public static class ViewModelScanner
 {
     private static readonly Regex ClassRegex = new(
-        @"public\s+(?:abstract\s+|partial\s+)?class\s+(?<name>\w+)\s*(?::\s*(?<base>[\w<>,\s]+))?",
+        @"public\s+(?:(?:abstract|partial|sealed)\s+)?class\s+(?<name>\w+)\s*(?::\s*(?<base>[\w<>,\s]+))?",
         RegexOptions.Compiled);
 
     private static readonly Regex ConstructorRegex = new(

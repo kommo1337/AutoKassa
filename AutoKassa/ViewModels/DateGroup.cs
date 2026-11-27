@@ -20,8 +20,8 @@ namespace AutoKassa.ViewModels
                 : Date.ToString("d MMMM", new CultureInfo("ru-RU"));
 
         public string DayTotalFormatted => DayTotal >= 0
-            ? $"+{DayTotal:N0} ₽"
-            : $"{DayTotal:N0} ₽";
+            ? $"+{DayTotal:N2} ₽"
+            : $"{DayTotal:N2} ₽";
 
         public string DayTotalColor => DayTotal >= 0 ? "#22c55e" : "#ef4444";
     }

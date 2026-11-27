@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using AutoKassa.Models;
@@ -44,6 +44,6 @@ namespace AutoKassa.Services
         /// <summary>
         /// Проверить существование контрагента с указанным именем
         /// </summary>
-        Task<bool> ExistsAsync(string name, CancellationToken ct = default);
+        Task<bool> ExistsAsync(string name, int? excludeId = null, CancellationToken ct = default);
     }
 }

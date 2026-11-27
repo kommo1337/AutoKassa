@@ -30,7 +30,8 @@ namespace AutoKassa.ViewModels.Reports
             ICategoryService categoryService,
             IExportService exportService,
             IDialogService dialogService,
-            IToastNotificationService toastService) : base(dialogService, toastService)
+            IToastNotificationService toastService,
+            ISettingsService settingsService) : base(dialogService, toastService, settingsService)
         {
             _reportService   = reportService;
             _categoryService = categoryService;
@@ -127,9 +128,11 @@ namespace AutoKassa.ViewModels.Reports
         protected override async Task LoadDataAsync(CancellationToken ct = default)
         {
             var categoryId = SelectedCategory?.Id > 0 ? SelectedCategory.Id : (int?)null;
-            Report = await _reportService.GenerateTransactionDetailReportAsync(
+            var report = await _reportService.GenerateTransactionDetailReportAsync(
                 DateFrom, DateTo, SelectedOperationType, categoryId, SelectedPaymentType, ct);
+            ct.ThrowIfCancellationRequested();
 
+            Report = report;
             GroupedTransactions = BuildGroups(Report);
         }
 
@@ -154,7 +157,7 @@ namespace AutoKassa.ViewModels.Reports
                     {
                         Date              = g.Key,
                         DateLabel         = FormatDateLabel(g.Key, today),
-                        DayTotalFormatted = net >= 0 ? $"+{net:N0} ₽" : $"{net:N0} ₽",
+                        DayTotalFormatted = net >= 0 ? $"+{net:N2} ₽" : $"{net:N2} ₽",
                         DayTotalColor     = net >= 0 ? "#22c55e" : "#ef4444",
                         Items             = g.OrderByDescending(t => t.Date).ToList()
                     };

@@ -4,6 +4,7 @@ using AutoKassa.Services;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 
@@ -32,7 +33,7 @@ namespace AutoKassa.ViewModels
             set { if (SetProperty(ref _currentDebt, value)) OnPropertyChanged(nameof(CurrentDebtFormatted)); }
         }
 
-        public string CurrentDebtFormatted => $"{_currentDebt:N0} ₽";
+        public string CurrentDebtFormatted => $"{_currentDebt:N2} ₽";
 
         public decimal AvailableLimit
         {
@@ -40,7 +41,7 @@ namespace AutoKassa.ViewModels
             set { if (SetProperty(ref _availableLimit, value)) OnPropertyChanged(nameof(AvailableLimitFormatted)); }
         }
 
-        public string AvailableLimitFormatted => $"{_availableLimit:N0} ₽";
+        public string AvailableLimitFormatted => $"{_availableLimit:N2} ₽";
 
         public decimal MinimumPayment
         {
@@ -48,7 +49,7 @@ namespace AutoKassa.ViewModels
             set { if (SetProperty(ref _minimumPayment, value)) OnPropertyChanged(nameof(MinimumPaymentFormatted)); }
         }
 
-        public string MinimumPaymentFormatted => $"{_minimumPayment:N0} ₽";
+        public string MinimumPaymentFormatted => $"{_minimumPayment:N2} ₽";
 
         public string InterestRateFormatted => $"{Card.InterestRate:N1}%";
 
@@ -91,6 +92,7 @@ namespace AutoKassa.ViewModels
         private decimal _nearestPaymentAmount;
         private ObservableCollection<CreditCardPurchase> _selectedCardPurchases;
         private string _purchasesTruncationNote;
+        private int _purchasesGeneration;
 
         private static readonly CultureInfo RuCulture = new("ru-RU");
 
@@ -217,7 +219,7 @@ namespace AutoKassa.ViewModels
             set { if (SetProperty(ref _totalLimit, value)) OnPropertyChanged(nameof(TotalLimitFormatted)); }
         }
 
-        public string TotalLimitFormatted => $"{_totalLimit:N0} ₽";
+        public string TotalLimitFormatted => $"{_totalLimit:N2} ₽";
 
         public decimal TotalDebt
         {
@@ -225,7 +227,7 @@ namespace AutoKassa.ViewModels
             set { if (SetProperty(ref _totalDebt, value)) OnPropertyChanged(nameof(TotalDebtFormatted)); }
         }
 
-        public string TotalDebtFormatted => $"{_totalDebt:N0} ₽";
+        public string TotalDebtFormatted => $"{_totalDebt:N2} ₽";
 
         public decimal TotalAvailable
         {
@@ -233,7 +235,7 @@ namespace AutoKassa.ViewModels
             set { if (SetProperty(ref _totalAvailable, value)) OnPropertyChanged(nameof(TotalAvailableFormatted)); }
         }
 
-        public string TotalAvailableFormatted => $"{_totalAvailable:N0} ₽";
+        public string TotalAvailableFormatted => $"{_totalAvailable:N2} ₽";
 
         public DateTime? NearestPaymentDate
         {
@@ -250,7 +252,7 @@ namespace AutoKassa.ViewModels
             set { if (SetProperty(ref _nearestPaymentAmount, value)) OnPropertyChanged(nameof(NearestPaymentAmountFormatted)); }
         }
 
-        public string NearestPaymentAmountFormatted => $"{_nearestPaymentAmount:N0} ₽";
+        public string NearestPaymentAmountFormatted => $"{_nearestPaymentAmount:N2} ₽";
 
         public bool HasCards => CreditCardItems.Count > 0;
 
@@ -342,26 +344,32 @@ namespace AutoKassa.ViewModels
 
         private async Task LoadSelectedCardPurchasesAsync()
         {
-            SelectedCardPurchases.Clear();
+            var generation = Interlocked.Increment(ref _purchasesGeneration);
+            SelectedCardPurchases = new ObservableCollection<CreditCardPurchase>();
             PurchasesTruncationNote = null;
 
-            if (_selectedCardItem == null) return;
+            var selectedCard = _selectedCardItem;
+            if (selectedCard == null) return;
 
             try
             {
-                var cardId = _selectedCardItem.Card.Id;
+                var cardId = selectedCard.Card.Id;
                 var totalCount = await _creditCardService.GetCardPurchasesCountAsync(cardId);
+                if (generation != _purchasesGeneration || _selectedCardItem?.Card.Id != cardId) return;
+
                 var card = await _creditCardService.GetCardWithPurchasesAsync(cardId);
+                if (generation != _purchasesGeneration || _selectedCardItem?.Card.Id != cardId) return;
                 if (card?.Purchases == null) return;
 
-                foreach (var purchase in card.Purchases.OrderByDescending(p => p.PurchaseDate))
-                    SelectedCardPurchases.Add(purchase);
+                var purchases = card.Purchases.OrderByDescending(p => p.PurchaseDate).ToList();
+                SelectedCardPurchases = new ObservableCollection<CreditCardPurchase>(purchases);
 
-                if (totalCount > SelectedCardPurchases.Count)
-                    PurchasesTruncationNote = $"Показаны последние {SelectedCardPurchases.Count} из {totalCount} покупок";
+                if (totalCount > purchases.Count)
+                    PurchasesTruncationNote = $"Показаны последние {purchases.Count} из {totalCount} покупок";
             }
             catch (Exception ex)
             {
+                if (generation != _purchasesGeneration) return;
                 Serilog.Log.Error(ex, "Ошибка загрузки покупок по карте");
                 _dialogService.ShowError("Не удалось загрузить покупки. Попробуйте ещё раз. Подробности — в файле журнала (папка logs).");
             }
@@ -469,6 +477,7 @@ namespace AutoKassa.ViewModels
 
         protected override void OnDispose()
         {
+            Interlocked.Increment(ref _purchasesGeneration);
             _dataChangeService.DataChanged -= OnDataChanged;
             (_editViewModel as IDisposable)?.Dispose();
             (_repaymentViewModel as IDisposable)?.Dispose();

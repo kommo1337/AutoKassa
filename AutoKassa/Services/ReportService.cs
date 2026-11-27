@@ -416,20 +416,22 @@ namespace AutoKassa.Services
             DebtStatus? status,
             CancellationToken ct = default)
         {
-            await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+            await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
             var from = dateFrom ?? DateTime.MinValue;
             var to = dateTo ?? DateTime.MaxValue;
-            // DateTime.MaxValue.Date.AddDays(1) выбрасывает ArgumentOutOfRangeException,
-            // поэтому для "без ограничения" используем само MaxValue как верхнюю границу.
-            var dateToEnd = to == DateTime.MaxValue ? to : to.Date.AddDays(1);
-
             var query = context.Transactions
                 .AsNoTracking()
                 .Include(t => t.Category)
                 .Include(t => t.Counterparty)
                 .Where(t => !t.IsDeleted && t.PaymentType == PaymentType.Debt && t.DebtStatus != DebtStatus.NotDebt)
-                .Where(t => t.Date >= from.Date && t.Date < dateToEnd);
+                .Where(t => t.Date >= from.Date);
+
+            if (to.Date < DateTime.MaxValue.Date)
+            {
+                var dateToEnd = to.Date.AddDays(1);
+                query = query.Where(t => t.Date < dateToEnd);
+            }
 
             if (direction.HasValue)
                 query = query.Where(t => t.Type == direction.Value);
@@ -440,6 +442,7 @@ namespace AutoKassa.Services
             var debts = await query
                 .OrderByDescending(t => t.Date)
                 .ThenByDescending(t => t.CreatedAt)
+                .ThenByDescending(t => t.Id)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
@@ -460,6 +463,7 @@ namespace AutoKassa.Services
             {
                 TransactionId = t.Id,
                 Date = t.Date,
+                DebtDueDate = t.DebtDueDate,
                 Amount = t.Amount,
                 RepaidAmount = repaidDict.GetValueOrDefault(t.Id),
                 Status = t.DebtStatus,

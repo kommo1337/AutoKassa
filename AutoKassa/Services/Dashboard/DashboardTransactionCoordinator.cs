@@ -18,6 +18,7 @@ namespace AutoKassa.Services.Dashboard
         private readonly ITransactionService _transactionService;
         private readonly ITransactionEditViewModelFactory _transactionEditViewModelFactory;
         private readonly IToastNotificationService _toastService;
+        private readonly IDataChangeService _dataChangeService;
 
         /// <summary>
         /// Создаёт экземпляр координатора.
@@ -25,11 +26,13 @@ namespace AutoKassa.Services.Dashboard
         public DashboardTransactionCoordinator(
             ITransactionService transactionService,
             ITransactionEditViewModelFactory transactionEditViewModelFactory,
-            IToastNotificationService toastService)
+            IToastNotificationService toastService,
+            IDataChangeService dataChangeService)
         {
             _transactionService = transactionService;
             _transactionEditViewModelFactory = transactionEditViewModelFactory;
             _toastService = toastService;
+            _dataChangeService = dataChangeService;
         }
 
         /// <inheritdoc />
@@ -49,16 +52,17 @@ namespace AutoKassa.Services.Dashboard
         }
 
         /// <inheritdoc />
-        public async Task DeleteAsync(Transaction transaction, Func<Task> onUndoReloadAsync)
+        public async Task<bool> DeleteAsync(Transaction transaction, Func<Task> onUndoReloadAsync)
         {
             if (transaction == null)
-                return;
+                return false;
 
             var deletedId = transaction.Id;
 
             try
             {
                 await _transactionService.DeleteAsync(deletedId);
+                _dataChangeService.NotifyDataChanged();
 
                 _toastService.ShowDeleteWithUndo(
                     "Операция удалена",
@@ -66,12 +70,15 @@ namespace AutoKassa.Services.Dashboard
                     {
                         await _transactionService.RestoreAsync(deletedId);
                         await onUndoReloadAsync();
+                        _dataChangeService.NotifyDataChanged();
                     });
+                return true;
             }
             catch (Exception ex)
             {
                 Serilog.Log.Error(ex, "Ошибка удаления операции {TransactionId} с дашборда", deletedId);
                 _toastService.ShowError("Не удалось удалить операцию");
+                return false;
             }
         }
 

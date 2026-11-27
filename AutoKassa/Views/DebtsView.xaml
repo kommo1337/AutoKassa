@@ -1,0 +1,801 @@
+<UserControl x:Class="AutoKassa.Views.DebtsView"
+             x:Name="Root"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:AutoKassa.ViewModels"
+             xmlns:views="clr-namespace:AutoKassa.Views"
+             xmlns:enums="clr-namespace:AutoKassa.Models.Enums"
+             xmlns:helpers="clr-namespace:AutoKassa.Helpers"
+             Background="{StaticResource ContentBgBrush}"
+             PreviewKeyDown="DebtsView_PreviewKeyDown">
+    <UserControl.Resources>
+        <Style x:Key="DebtIconButtonStyle" TargetType="Button" BasedOn="{StaticResource ActionButtonStyle}">
+            <Setter Property="Width" Value="36"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="FontSize" Value="17"/>
+        </Style>
+        <Style x:Key="StatusTabStyle" TargetType="Button" BasedOn="{StaticResource ChipButton}">
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="Padding" Value="12,6"/>
+        </Style>
+        <Style x:Key="BadgeStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="7,3"/>
+            <Setter Property="Margin" Value="0,0,7,0"/>
+        </Style>
+        <Style x:Key="BadgeTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style x:Key="CounterpartyItemStyle" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="ItemBorder" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                CornerRadius="9" Padding="10">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#F8F9FB"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#ECFDF3"/>
+                                <Setter TargetName="ItemBorder" Property="BorderBrush" Value="#86CBA0"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{StaticResource AccentGreenBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="DebtListItemStyle" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <ContentPresenter/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="CounterpartyContextMenuStyle" TargetType="ContextMenu">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderLightBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="4"/>
+            <Setter Property="HasDropShadow" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="12" ShadowDepth="4" Opacity="0.12" Direction="270"/>
+                            </Border.Effect>
+                            <StackPanel IsItemsHost="True"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="CounterpartyMenuItemStyle" TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="ItemBorder" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="#F0F2F5"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="DeleteCounterpartyMenuItemStyle" TargetType="MenuItem" BasedOn="{StaticResource CounterpartyMenuItemStyle}">
+            <Setter Property="Foreground" Value="{StaticResource AccentRedBrush}"/>
+        </Style>
+    </UserControl.Resources>
+
+    <UserControl.InputBindings>
+        <KeyBinding Key="N" Modifiers="Ctrl" Command="{Binding AddDebtCommand}"/>
+        <KeyBinding Key="F5" Command="{Binding RefreshCommand}"/>
+        <KeyBinding Key="Esc" Command="{Binding ModalContent.CancelCommand}"/>
+    </UserControl.InputBindings>
+
+    <Grid Margin="24,20,24,22">
+        <Grid x:Name="Workspace" IsEnabled="{Binding IsWorkspaceEnabled}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Header -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="Долги" FontSize="24" FontWeight="Bold"/>
+                    <TextBlock Text="Активные обязательства и история погашений" FontSize="13"
+                               Foreground="{StaticResource MutedTextBrush}" Margin="0,3,0,0"/>
+                    <TextBlock Text="PDF и Excel содержат текущий отфильтрованный список" FontSize="11"
+                               Foreground="{StaticResource MutedTextBrush}" Margin="0,3,0,0"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="PDF" Command="{Binding ExportPdfCommand}" Style="{StaticResource ActionButtonStyle}"
+                            ToolTip="Экспортировать текущий отфильтрованный список в PDF" Margin="0,0,7,0" MinHeight="40"/>
+                    <Button Content="Excel" Command="{Binding ExportExcelCommand}" Style="{StaticResource ActionButtonStyle}"
+                            ToolTip="Экспортировать текущий отфильтрованный список в Excel" Margin="0,0,10,0" MinHeight="40"/>
+                    <Button Content="+ Добавить долг" Command="{Binding AddDebtCommand}" Style="{StaticResource PillButton}"
+                            Padding="16,9" MinHeight="40" ToolTip="Добавить долг (Ctrl+N)"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- Summary -->
+            <Grid Grid.Row="1" Margin="0,16,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource SummaryCard}" BorderBrush="{StaticResource BorderLightBrush}"
+                        BorderThickness="1" Padding="16,13" MinHeight="88" Margin="0,0,8,0">
+                    <StackPanel>
+                        <TextBlock Text="НАМ ДОЛЖНЫ" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource MutedTextBrush}"/>
+                        <TextBlock Text="{Binding GlobalReceivable, StringFormat={}{0:N2} ₽}" FontSize="24"
+                                   FontWeight="Bold" Foreground="{StaticResource AccentGreenBrush}" Margin="0,6,0,0"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding GlobalReceivable, StringFormat={}{0:N2} ₽}"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource SummaryCard}" BorderBrush="{StaticResource BorderLightBrush}"
+                        BorderThickness="1" Padding="16,13" MinHeight="88" Margin="8,0">
+                    <StackPanel>
+                        <TextBlock Text="МЫ ДОЛЖНЫ" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource MutedTextBrush}"/>
+                        <TextBlock Text="{Binding GlobalPayable, StringFormat={}{0:N2} ₽}" FontSize="24"
+                                   FontWeight="Bold" Foreground="{StaticResource AccentRedBrush}" Margin="0,6,0,0"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding GlobalPayable, StringFormat={}{0:N2} ₽}"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource SummaryCard}" BorderBrush="{StaticResource BorderLightBrush}"
+                        BorderThickness="1" Padding="16,13" MinHeight="88" Margin="8,0,0,0">
+                    <StackPanel>
+                        <TextBlock Text="АКТИВНЫЕ ДОЛГИ" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource MutedTextBrush}"/>
+                        <TextBlock Text="{Binding GlobalActiveDebtCount}" FontSize="24" FontWeight="Bold" Margin="0,3,0,0"/>
+                        <TextBlock Text="{Binding GlobalActiveRemaining, StringFormat=Общий остаток: {0:N2} ₽}"
+                                   FontSize="11" Foreground="{StaticResource MutedTextBrush}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="280" MinWidth="240"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Counterparties -->
+                <Border Background="{StaticResource CardBgBrush}" CornerRadius="12"
+                        BorderBrush="{StaticResource BorderLightBrush}" BorderThickness="1"
+                        Padding="14" Margin="0,0,14,0">
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Контрагенты" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Content="+ Контрагент" Command="{Binding AddCounterpartyCommand}"
+                                    Style="{StaticResource ActionButtonStyle}" Padding="9,6" MinHeight="34"/>
+                        </Grid>
+                        <TextBox DockPanel.Dock="Top" Text="{Binding CounterpartySearch, UpdateSourceTrigger=PropertyChanged}"
+                                 helpers:TextBoxPlaceholder.Text="Название или телефон" Padding="9" Margin="0,0,0,8"/>
+                        <ComboBox DockPanel.Dock="Top" ItemsSource="{Binding CounterpartyTypeOptions}"
+                                  DisplayMemberPath="Name" SelectedValuePath="Value"
+                                  SelectedValue="{Binding CounterpartyType, Mode=TwoWay}"
+                                  Padding="7" Margin="0,0,0,8" ToolTip="Тип контрагента"/>
+                        <Button DockPanel.Dock="Top" Content="Сбросить поиск и тип" Command="{Binding ResetCounterpartyFiltersCommand}"
+                                Style="{StaticResource ActionButtonStyle}" Padding="8,4" MinHeight="32" Margin="0,0,0,7"
+                                Visibility="{Binding HasCounterpartyFilters, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        <Button DockPanel.Dock="Top" Command="{Binding SelectAllCounterpartiesCommand}"
+                                HorizontalContentAlignment="Stretch" Margin="0,0,0,7" Padding="10"
+                                Background="Transparent" BorderThickness="1" BorderBrush="Transparent" Cursor="Hand">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="AllBorder" Background="{TemplateBinding Background}"
+                                                        BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                                        CornerRadius="9" Padding="{TemplateBinding Padding}">
+                                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="AllBorder" Property="Background" Value="#F8F9FB"/>
+                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding IsAllCounterpartiesSelected}" Value="True">
+                                                        <Setter TargetName="AllBorder" Property="Background" Value="#ECFDF3"/>
+                                                        <Setter TargetName="AllBorder" Property="BorderBrush" Value="#86CBA0"/>
+                                                    </DataTrigger>
+                                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                                        <Setter TargetName="AllBorder" Property="BorderBrush" Value="{StaticResource AccentGreenBrush}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </Button.Style>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Все контрагенты" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="{Binding GlobalActiveDebtCount, StringFormat=Активных: {0}}"
+                                           FontSize="11" Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+                        <Grid>
+                            <ListBox ItemsSource="{Binding Counterparties}" SelectedItem="{Binding SelectedCounterparty, Mode=TwoWay}"
+                                     ItemContainerStyle="{StaticResource CounterpartyItemStyle}"
+                                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="Transparent" BorderThickness="0">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+                                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                                <TextBlock Text="{Binding TypeAndActivityText}" FontSize="11"
+                                                           Foreground="{StaticResource MutedTextBrush}" Margin="0,2,0,0"/>
+                                                <TextBlock Text="{Binding ActiveDebtCount, StringFormat=Активных долгов: {0}}"
+                                                           FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,3,0,0"/>
+                                                <WrapPanel>
+                                                    <TextBlock Text="{Binding Receivable, StringFormat=Нам: {0:N2} ₽}" FontSize="11"
+                                                               Foreground="{StaticResource AccentGreenBrush}" Margin="0,3,8,0"
+                                                               Visibility="{Binding HasReceivable, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                    <TextBlock Text="{Binding Payable, StringFormat=Мы: {0:N2} ₽}" FontSize="11"
+                                                               Foreground="{StaticResource AccentRedBrush}" Margin="0,3,0,0"
+                                                               Visibility="{Binding HasPayable, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                </WrapPanel>
+                                                <TextBlock Text="Нет активных долгов" FontSize="11" Foreground="{StaticResource MutedTextBrush}"
+                                                           Margin="0,3,0,0" Visibility="{Binding HasActiveDebts, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=inverse}"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Content="⋯" Style="{StaticResource DebtIconButtonStyle}"
+                                                    Width="32" Height="32" FontSize="14" VerticalAlignment="Top"
+                                                    ToolTip="Действия с контрагентом" Click="OpenCounterpartyMenu">
+                                                <Button.ContextMenu>
+                                                    <ContextMenu Style="{StaticResource CounterpartyContextMenuStyle}">
+                                                        <MenuItem Header="Добавить долг" Style="{StaticResource CounterpartyMenuItemStyle}"
+                                                                  Command="{Binding DataContext.AddDebtForCounterpartyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                                        <MenuItem Header="Редактировать" Style="{StaticResource CounterpartyMenuItemStyle}"
+                                                                  Command="{Binding DataContext.EditCounterpartyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                                        <Separator/>
+                                                        <MenuItem Header="Удалить" Style="{StaticResource DeleteCounterpartyMenuItemStyle}"
+                                                                  Command="{Binding DataContext.DeleteCounterpartyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                                    </ContextMenu>
+                                                </Button.ContextMenu>
+                                            </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <StackPanel Visibility="{Binding HasVisibleCounterparties, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=inverse}"
+                                        VerticalAlignment="Center" Margin="8">
+                                <TextBlock Text="Контрагенты не найдены" HorizontalAlignment="Center" TextWrapping="Wrap"/>
+                                <Button Content="Сбросить поиск и тип" Command="{Binding ResetCounterpartyFiltersCommand}"
+                                        Style="{StaticResource ActionButtonStyle}" Margin="0,10,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </DockPanel>
+                </Border>
+
+                <!-- Debt workspace -->
+                <Border Grid.Column="1" Background="{StaticResource CardBgBrush}" CornerRadius="12"
+                        BorderBrush="{StaticResource BorderLightBrush}" BorderThickness="1" Padding="16">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding ContextTitle}" FontSize="17" FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding ContextTitle}"/>
+                                <Button Grid.Column="1" Content="Показать всех" Command="{Binding RevealSelectedCounterpartyCommand}"
+                                        Style="{StaticResource ActionButtonStyle}" Padding="9,5"
+                                        Visibility="{Binding IsSelectedCounterpartyFilteredOut, Converter={StaticResource BoolToVisibilityConverter}}"
+                                        ToolTip="Сбросить поиск и тип контрагента, сохранив выбор"/>
+                            </Grid>
+                            <TextBlock Text="{Binding SelectedCounterpartySummary}" FontSize="12"
+                                       Foreground="{StaticResource MutedTextBrush}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Visibility="{Binding HasSelectedCounterparty, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        </StackPanel>
+
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,12,0,0">
+                            <Button Command="{Binding SetStatusCommand}" CommandParameter="Active">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource StatusTabStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding StatusFilter}" Value="Active">
+                                                <Setter Property="Background" Value="#ECFDF3"/>
+                                                <Setter Property="Foreground" Value="#15803D"/>
+                                                <Setter Property="BorderBrush" Value="#86CBA0"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Активные"/><TextBlock Text="{Binding ActiveStatusCount, StringFormat= ({0})}" Margin="3,0,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Command="{Binding SetStatusCommand}" CommandParameter="Overdue">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource StatusTabStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding StatusFilter}" Value="Overdue">
+                                                <Setter Property="Background" Value="#FEF2F2"/>
+                                                <Setter Property="Foreground" Value="#B91C1C"/>
+                                                <Setter Property="BorderBrush" Value="#FCA5A5"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Просроченные"/><TextBlock Text="{Binding OverdueStatusCount, StringFormat= ({0})}" Margin="3,0,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Command="{Binding SetStatusCommand}" CommandParameter="Repaid">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource StatusTabStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding StatusFilter}" Value="Repaid">
+                                                <Setter Property="Background" Value="#ECFDF3"/>
+                                                <Setter Property="Foreground" Value="#15803D"/>
+                                                <Setter Property="BorderBrush" Value="#86CBA0"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Погашенные"/><TextBlock Text="{Binding RepaidStatusCount, StringFormat= ({0})}" Margin="3,0,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Command="{Binding SetStatusCommand}" CommandParameter="WrittenOff">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource StatusTabStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding StatusFilter}" Value="WrittenOff">
+                                                <Setter Property="Background" Value="#F1F3F5"/>
+                                                <Setter Property="Foreground" Value="#475467"/>
+                                                <Setter Property="BorderBrush" Value="#98A2B3"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Списанные"/><TextBlock Text="{Binding WrittenOffStatusCount, StringFormat= ({0})}" Margin="3,0,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Command="{Binding SetStatusCommand}" CommandParameter="All">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource StatusTabStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding StatusFilter}" Value="All">
+                                                <Setter Property="Background" Value="#EFF6FF"/>
+                                                <Setter Property="Foreground" Value="#1D4ED8"/>
+                                                <Setter Property="BorderBrush" Value="#93C5FD"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Все"/><TextBlock Text="{Binding AllStatusCount, StringFormat= ({0})}" Margin="3,0,0,0"/>
+                                </StackPanel>
+                            </Button>
+                        </WrapPanel>
+
+                        <!-- Filters -->
+                        <StackPanel DockPanel.Dock="Top" Margin="0,4,0,8">
+                            <TextBox Text="{Binding DebtSearch, UpdateSourceTrigger=PropertyChanged}"
+                                     helpers:TextBoxPlaceholder.Text="Описание или категория" Padding="9" Margin="0,0,0,8"/>
+                            <WrapPanel>
+                                <Button Content="Все" Command="{Binding SetDirectionCommand}" CommandParameter="" MinHeight="34" Margin="0,0,5,5">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource ChipButton}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Direction}" Value="{x:Null}">
+                                                    <Setter Property="Background" Value="#EEF2FF"/>
+                                                    <Setter Property="Foreground" Value="#4F46E5"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Content="Нам должны" Command="{Binding SetDirectionCommand}" CommandParameter="Income" MinHeight="34" Margin="0,0,5,5">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource ChipButton}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Direction}" Value="{x:Static enums:OperationType.Income}">
+                                                    <Setter Property="Background" Value="#ECFDF3"/>
+                                                    <Setter Property="Foreground" Value="#15803D"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Content="Мы должны" Command="{Binding SetDirectionCommand}" CommandParameter="Expense" MinHeight="34" Margin="0,0,12,5">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource ChipButton}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Direction}" Value="{x:Static enums:OperationType.Expense}">
+                                                    <Setter Property="Background" Value="#FEF2F2"/>
+                                                    <Setter Property="Foreground" Value="#B91C1C"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Grid Margin="0,0,12,5">
+                                    <Button x:Name="PeriodButton" Command="{Binding TogglePeriodPickerCommand}"
+                                            Style="{StaticResource ActionButtonStyle}" Padding="10,6" MinHeight="34">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding PeriodLabel}"/>
+                                            <TextBlock Text=" ▾" Foreground="{StaticResource MutedTextBrush}"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Popup IsOpen="{Binding IsPeriodPickerOpen}" StaysOpen="False"
+                                           PlacementTarget="{Binding ElementName=PeriodButton}" Placement="Bottom"
+                                           AllowsTransparency="True" PopupAnimation="Fade">
+                                        <Border Background="White" BorderBrush="{StaticResource BorderLightBrush}"
+                                                BorderThickness="1" CornerRadius="12" Padding="14" MinWidth="300" Margin="0,5,0,0">
+                                            <Border.Effect>
+                                                <DropShadowEffect Color="#000000" Opacity="0.1" BlurRadius="18" ShadowDepth="5"/>
+                                            </Border.Effect>
+                                            <StackPanel>
+                                                <TextBlock Text="ПЕРИОД ДАТЫ ДОЛГА" FontSize="10" FontWeight="SemiBold"
+                                                           Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,8"/>
+                                                <WrapPanel>
+                                                    <Button Content="Всё время" Command="{Binding SetPeriodCommand}" CommandParameter="All" Style="{StaticResource PeriodPresetButtonStyle}" Margin="0,0,6,6"/>
+                                                    <Button Content="Сегодня" Command="{Binding SetPeriodCommand}" CommandParameter="Today" Style="{StaticResource PeriodPresetButtonStyle}" Margin="0,0,6,6"/>
+                                                    <Button Content="Эта неделя" Command="{Binding SetPeriodCommand}" CommandParameter="Week" Style="{StaticResource PeriodPresetButtonStyle}" Margin="0,0,6,6"/>
+                                                    <Button Content="Этот месяц" Command="{Binding SetPeriodCommand}" CommandParameter="Month" Style="{StaticResource PeriodPresetButtonStyle}" Margin="0,0,6,6"/>
+                                                    <Button Content="Прошлый месяц" Command="{Binding SetPeriodCommand}" CommandParameter="LastMonth" Style="{StaticResource PeriodPresetButtonStyle}" Margin="0,0,6,6"/>
+                                                    <Button Content="Этот год" Command="{Binding SetPeriodCommand}" CommandParameter="Year" Style="{StaticResource PeriodPresetButtonStyle}" Margin="0,0,6,6"/>
+                                                </WrapPanel>
+                                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                                    <DatePicker SelectedDate="{Binding DateFrom}" Width="120" ToolTip="Дата долга с"/>
+                                                    <TextBlock Text="—" Margin="7,0" VerticalAlignment="Center" Foreground="{StaticResource MutedTextBrush}"/>
+                                                    <DatePicker SelectedDate="{Binding DateTo}" Width="120" ToolTip="Дата долга по"/>
+                                                </StackPanel>
+                                                <Button Content="Применить" Command="{Binding ApplyPeriodCommand}"
+                                                        Style="{StaticResource PillButton}" Padding="12,6" Margin="0,12,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Popup>
+                                </Grid>
+                                <Button Content="По сроку" Command="{Binding SetSortCommand}" CommandParameter="DueDate"
+                                        MinHeight="34" Margin="0,0,5,5">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource ChipButton}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SortByDueDate}" Value="True">
+                                                    <Setter Property="Background" Value="#EEF2FF"/>
+                                                    <Setter Property="Foreground" Value="#4F46E5"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Content="По дате долга" Command="{Binding SetSortCommand}" CommandParameter="Date"
+                                        MinHeight="34" Margin="0,0,12,5">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource ChipButton}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SortByDueDate}" Value="False">
+                                                    <Setter Property="Background" Value="#EEF2FF"/>
+                                                    <Setter Property="Foreground" Value="#4F46E5"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Content="Сбросить фильтры" Command="{Binding ResetFiltersCommand}"
+                                        Style="{StaticResource ActionButtonStyle}" Padding="10,6" MinHeight="34" Margin="0,0,0,5"
+                                        Visibility="{Binding HasFilters, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                            </WrapPanel>
+                        </StackPanel>
+
+                        <ProgressBar DockPanel.Dock="Top" Height="3" IsIndeterminate="True" Margin="0,0,0,6"
+                                     Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        <Border DockPanel.Dock="Bottom" Margin="0,7,0,0">
+                            <StackPanel>
+                                <TextBlock Text="{Binding ExportError}" Foreground="{StaticResource AccentRedBrush}" FontSize="11"
+                                           TextWrapping="Wrap" Margin="0,0,0,4"
+                                           Visibility="{Binding HasExportError, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                <Grid>
+                                    <TextBlock Text="{Binding VisibleSummaryText}" FontSize="11" Foreground="{StaticResource MutedTextBrush}"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                                                Visibility="{Binding IsExporting, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <ProgressBar Width="70" Height="3" IsIndeterminate="True" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                        <TextBlock Text="Экспорт…" FontSize="11" Foreground="{StaticResource MutedTextBrush}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Debt list and explicit states -->
+                        <Grid>
+                            <ListBox x:Name="DebtList" ItemsSource="{Binding DebtListView}"
+                                     SelectedItem="{Binding SelectedDebt, Mode=TwoWay}"
+                                     ItemContainerStyle="{StaticResource DebtListItemStyle}"
+                                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                                     VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.IsContainerVirtualizable="True"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
+                                     Background="Transparent" BorderThickness="0" SelectionChanged="DebtList_SelectionChanged">
+                                <ListBox.GroupStyle>
+                                    <GroupStyle>
+                                        <GroupStyle.HeaderTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                                                           Foreground="{StaticResource MutedTextBrush}" Margin="2,7,0,5"/>
+                                            </DataTemplate>
+                                        </GroupStyle.HeaderTemplate>
+                                        <GroupStyle.Panel>
+                                            <ItemsPanelTemplate>
+                                                <VirtualizingStackPanel/>
+                                            </ItemsPanelTemplate>
+                                        </GroupStyle.Panel>
+                                    </GroupStyle>
+                                </ListBox.GroupStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:DebtListItemViewModel}">
+                                        <Border Background="White" BorderBrush="{StaticResource BorderLightBrush}"
+                                                BorderThickness="1" CornerRadius="10" Padding="11" Margin="0,0,0,7">
+                                            <StackPanel>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" MinWidth="180"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <WrapPanel>
+                                                            <Border>
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border" BasedOn="{StaticResource BadgeStyle}">
+                                                                        <Setter Property="Background" Value="#ECFDF3"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding Debt.Direction}" Value="{x:Static enums:OperationType.Expense}">
+                                                                                <Setter Property="Background" Value="#FEF2F2"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Border.Style>
+                                                                <TextBlock Text="{Binding DirectionText}" Style="{StaticResource BadgeTextStyle}">
+                                                                    <TextBlock.Foreground>
+                                                                        <Binding Path="Debt.Direction" Converter="{StaticResource OperationTypeToColorConverter}"/>
+                                                                    </TextBlock.Foreground>
+                                                                </TextBlock>
+                                                            </Border>
+                                                            <TextBlock Text="{Binding Debt.CategoryName}" FontWeight="SemiBold" FontSize="12"
+                                                                       VerticalAlignment="Center" Margin="0,0,8,0" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding Debt.Date, StringFormat={}{0:dd.MM.yyyy}}" FontSize="11"
+                                                                       Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                            <Border Style="{StaticResource BadgeStyle}" Background="#F1F3F5" Margin="0,0,0,0">
+                                                                <TextBlock Text="{Binding StatusText}" Style="{StaticResource BadgeTextStyle}"
+                                                                           Foreground="{Binding Debt.Status, Converter={StaticResource DebtStatusToColorConverter}}"/>
+                                                            </Border>
+                                                            <TextBlock Text="Просрочен" FontSize="11" FontWeight="SemiBold"
+                                                                       Foreground="{StaticResource AccentRedBrush}" VerticalAlignment="Center" Margin="7,0,0,0"
+                                                                       Visibility="{Binding IsDueDateOverdue, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                        </WrapPanel>
+                                                        <TextBlock Text="{Binding DescriptionText}" FontSize="13" Margin="0,7,0,0"
+                                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Debt.Description}"/>
+                                                        <TextBlock Text="{Binding DueDateText}" FontSize="11" Margin="0,3,0,0"
+                                                                   Foreground="{StaticResource MutedTextBrush}">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsDueDateOverdue}" Value="True">
+                                                                            <Setter Property="Foreground" Value="{StaticResource AccentRedBrush}"/>
+                                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                        <StackPanel Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVisibilityConverter}}" Margin="0,7,0,0">
+                                                            <ProgressBar Value="{Binding Progress, Mode=OneWay}" Maximum="100" Height="3"/>
+                                                            <TextBlock Text="{Binding ProgressText}" FontSize="10" Foreground="{StaticResource MutedTextBrush}" Margin="0,2,0,0"/>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" HorizontalAlignment="Right" Margin="12,0" MinWidth="105">
+                                                        <TextBlock Text="{Binding AmountLabel}" FontSize="10" Foreground="{StaticResource MutedTextBrush}" HorizontalAlignment="Right"/>
+                                                        <TextBlock Text="{Binding DisplayAmount, StringFormat={}{0:N2} ₽}" FontSize="16" FontWeight="SemiBold"
+                                                                   HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayAmount, StringFormat={}{0:N2} ₽}"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                                                        <Button Content="Погасить" Command="{Binding RepayCommand}" CommandParameter="{Binding}"
+                                                                Style="{StaticResource PillButton}" Padding="11,7" MinHeight="40" Margin="0,0,6,0"
+                                                                Visibility="{Binding CanRepay, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                        <Button Content="⋯" Style="{StaticResource DebtIconButtonStyle}" ToolTip="Действия с долгом" Click="OpenDebtMenu">
+                                                            <Button.ContextMenu>
+                                                                <ContextMenu>
+                                                                    <MenuItem Header="Редактировать" Command="{Binding EditCommand}" CommandParameter="{Binding}"/>
+                                                                    <MenuItem Header="История погашений" Command="{Binding ToggleDetailsCommand}"/>
+                                                                    <MenuItem Header="Расписка">
+                                                                        <MenuItem Header="Открыть редактор" Command="{Binding ReceiptCommand}" CommandParameter="{Binding}"/>
+                                                                        <MenuItem Header="Печать" Command="{Binding PrintCommand}" CommandParameter="{Binding}"/>
+                                                                        <MenuItem Header="Сохранить PDF" Command="{Binding ExportPdfCommand}" CommandParameter="{Binding}"/>
+                                                                        <MenuItem Header="Сохранить Word" Command="{Binding ExportWordCommand}" CommandParameter="{Binding}"/>
+                                                                    </MenuItem>
+                                                                    <MenuItem Header="Списать" Command="{Binding WriteOffCommand}" CommandParameter="{Binding}"
+                                                                              IsEnabled="{Binding CanWriteOff}" ToolTip="{Binding WriteOffToolTip}"/>
+                                                                    <Separator/>
+                                                                    <MenuItem Header="Удалить" Foreground="{StaticResource AccentRedBrush}"
+                                                                              Command="{Binding DeleteCommand}" CommandParameter="{Binding}"/>
+                                                                </ContextMenu>
+                                                            </Button.ContextMenu>
+                                                        </Button>
+                                                    </StackPanel>
+                                                </Grid>
+                                                <Button Command="{Binding ToggleDetailsCommand}" Style="{StaticResource ActionButtonStyle}"
+                                                        Padding="8,4" MinHeight="32" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                                        ToolTip="Раскрыть описание и историю погашений (Enter)">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="Детали/История" VerticalAlignment="Center"/>
+                                                        <Path Data="M 2,5 L 6,9 L 10,5" Stroke="{StaticResource MutedTextBrush}" StrokeThickness="1.5"
+                                                              Width="12" Height="12" Margin="7,0,0,0" Stretch="Uniform">
+                                                            <Path.RenderTransform>
+                                                                <RotateTransform CenterX="6" CenterY="6"/>
+                                                            </Path.RenderTransform>
+                                                            <Path.Style>
+                                                                <Style TargetType="Path">
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                                                            <Setter Property="RenderTransform">
+                                                                                <Setter.Value><RotateTransform Angle="180" CenterX="6" CenterY="6"/></Setter.Value>
+                                                                            </Setter>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Path.Style>
+                                                        </Path>
+                                                    </StackPanel>
+                                                </Button>
+                                                <Border Background="#F8F9FB" CornerRadius="8" Padding="10" Margin="0,8,0,0"
+                                                        Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding DescriptionText}" TextWrapping="Wrap" FontSize="12"/>
+                                                        <WrapPanel Margin="0,6,0,10">
+                                                            <TextBlock Text="{Binding Debt.Amount, StringFormat=Первоначально: {0:N2} ₽}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,0,14,3"/>
+                                                            <TextBlock Text="{Binding Debt.RepaidAmount, StringFormat=Погашено: {0:N2} ₽}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,0,14,3"/>
+                                                            <TextBlock Text="{Binding Debt.RemainingAmount, StringFormat=Остаток: {0:N2} ₽}" FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,3"/>
+                                                        </WrapPanel>
+                                                        <TextBlock Text="История погашений" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,6"/>
+                                                        <StackPanel Visibility="{Binding IsPaymentsLoading, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                            <TextBlock Text="Загрузка…" FontSize="11" Foreground="{StaticResource MutedTextBrush}"/>
+                                                            <ProgressBar Height="3" IsIndeterminate="True" Margin="0,5,0,0"/>
+                                                        </StackPanel>
+                                                        <StackPanel Visibility="{Binding HasPaymentsLoadError, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                            <TextBlock Text="{Binding PaymentsLoadError}" FontSize="11" Foreground="{StaticResource AccentRedBrush}" TextWrapping="Wrap"/>
+                                                            <Button Content="Повторить" Command="{Binding RetryPaymentsCommand}" Style="{StaticResource ActionButtonStyle}"
+                                                                    Padding="9,4" MinHeight="32" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+                                                        </StackPanel>
+                                                        <TextBlock Text="Погашений ещё не было" FontSize="11" Foreground="{StaticResource MutedTextBrush}"
+                                                                   Visibility="{Binding ShowEmptyPayments, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                        <ItemsControl ItemsSource="{Binding Payments}"
+                                                                      Visibility="{Binding ShowPaymentsList, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <Grid Margin="0,3">
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="76"/>
+                                                                            <ColumnDefinition Width="100"/>
+                                                                            <ColumnDefinition Width="*"/>
+                                                                            <ColumnDefinition Width="Auto"/>
+                                                                            <ColumnDefinition Width="Auto"/>
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <TextBlock Text="{Binding Date, StringFormat={}{0:dd.MM.yyyy}}" FontSize="11" VerticalAlignment="Center"/>
+                                                                        <TextBlock Grid.Column="1" Text="{Binding PaymentType, Converter={StaticResource PaymentTypeToTextConverter}}"
+                                                                                   FontSize="11" Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Center"/>
+                                                                        <TextBlock Grid.Column="2" Text="{Binding Description, TargetNullValue=Без описания}" FontSize="11"
+                                                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Description}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                                        <TextBlock Grid.Column="3" Text="{Binding Amount, StringFormat={}{0:N2} ₽}" FontSize="11"
+                                                                                   FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                                        <Button Grid.Column="4" Content="Удалить" Style="{StaticResource ActionButtonStyle}"
+                                                                                Padding="7,3" MinHeight="32" FontSize="11" Margin="7,0,0,0"
+                                                                                Command="{Binding DataContext.DeletePaymentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                                CommandParameter="{Binding}"/>
+                                                                    </Grid>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <Border Background="{StaticResource CardBgBrush}" Visibility="{Binding HasLoadError, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360">
+                                    <TextBlock Text="Не удалось загрузить долги" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="{Binding LoadError}" Foreground="{StaticResource MutedTextBrush}" TextWrapping="Wrap"
+                                               TextAlignment="Center" Margin="0,8,0,12"/>
+                                    <Button Content="Повторить загрузку" Command="{Binding RefreshCommand}" Style="{StaticResource PillButton}" Padding="14,8"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="{StaticResource CardBgBrush}" Visibility="{Binding ShowEmptyState, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360">
+                                    <TextBlock Text="{Binding EmptyStateTitle}" FontSize="16" FontWeight="SemiBold" TextAlignment="Center"/>
+                                    <TextBlock Text="{Binding EmptyStateText}" Foreground="{StaticResource MutedTextBrush}" TextWrapping="Wrap"
+                                               TextAlignment="Center" Margin="0,8,0,12"/>
+                                    <Button Content="+ Добавить долг" Command="{Binding AddDebtCommand}" Style="{StaticResource PillButton}"
+                                            Padding="14,8" Margin="0,0,0,7" Visibility="{Binding EmptyStateCanAdd, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                    <Button Content="Сбросить фильтры" Command="{Binding ResetFiltersCommand}" Style="{StaticResource ActionButtonStyle}"
+                                            Visibility="{Binding EmptyStateCanReset, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- Modal -->
+        <Grid Panel.ZIndex="100" Visibility="{Binding IsModalOpen, Converter={StaticResource BoolToVisibilityConverter}}">
+            <Rectangle Fill="#66000000"/>
+            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Margin="18"
+                  MaxHeight="{Binding ActualHeight, ElementName=Root, Converter={StaticResource MaxModalHeightConverter}, ConverterParameter=36}">
+                <Border Background="White" CornerRadius="20" Margin="3">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#000000" Opacity="0.22" BlurRadius="28" ShadowDepth="8"/>
+                    </Border.Effect>
+                </Border>
+                <Border Background="White" CornerRadius="20" ClipToBounds="True">
+                    <ContentControl Content="{Binding ModalContent}">
+                        <ContentControl.Resources>
+                            <DataTemplate DataType="{x:Type vm:DebtEditViewModel}"><views:DebtEditView/></DataTemplate>
+                            <DataTemplate DataType="{x:Type vm:CounterpartyEditViewModel}"><views:CounterpartyEditView/></DataTemplate>
+                            <DataTemplate DataType="{x:Type vm:DebtRepaymentViewModel}"><views:DebtRepaymentView/></DataTemplate>
+                            <DataTemplate DataType="{x:Type vm:DebtReceiptViewModel}"><views:DebtReceiptView/></DataTemplate>
+                        </ContentControl.Resources>
+                    </ContentControl>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

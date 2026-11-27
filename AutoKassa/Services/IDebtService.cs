@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -45,6 +45,8 @@ namespace AutoKassa.Services
         /// Получает остаток по долгу.
         /// </summary>
         Task<decimal> GetRemainingAmountAsync(int debtTransactionId, CancellationToken ct = default);
+
+        Task<IReadOnlyList<DebtPaymentInfo>> GetPaymentsAsync(int debtTransactionId, CancellationToken ct = default);
 
         /// <summary>
         /// Обновляет статусы долгов после изменения/удаления операции погашения.

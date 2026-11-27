@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using AutoKassa.Models;
 using AutoKassa.Models.Enums;
 using AutoKassa.Models.Reports;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 
@@ -17,12 +18,15 @@ namespace AutoKassa.Services
     public class DebtService : IDebtService
     {
         private static readonly ILogger _log = Log.ForContext<DebtService>();
+        private static readonly SemaphoreSlim _writeLock = new(1, 1);
 
         private readonly IDbContextFactory<AppDbContext> _contextFactory;
+        private readonly Receipts.IDebtReceiptService? _receiptService;
 
-        public DebtService(IDbContextFactory<AppDbContext> contextFactory)
+        public DebtService(IDbContextFactory<AppDbContext> contextFactory, Receipts.IDebtReceiptService? receiptService = null)
         {
             _contextFactory = contextFactory;
+            _receiptService = receiptService;
         }
 
         /// <summary>
@@ -36,7 +40,7 @@ namespace AutoKassa.Services
             int pageSize = int.MaxValue,
             CancellationToken ct = default)
         {
-            await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+            await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
             var query = context.Transactions
                 .AsNoTracking()
@@ -60,15 +64,13 @@ namespace AutoKassa.Services
 
             query = query
                 .OrderByDescending(t => t.Date)
-                .ThenByDescending(t => t.CreatedAt);
+                .ThenByDescending(t => t.CreatedAt)
+                .ThenByDescending(t => t.Id);
 
-            // Применяем пагинацию только при явном ограничении размера страницы,
-            // чтобы вызовы по умолчанию (int.MaxValue) получали полный список.
-            if (pageSize != int.MaxValue)
-            {
-                var skip = (pageNumber - 1) * pageSize;
-                query = query.Skip(skip).Take(pageSize);
-            }
+            var skip = (pageNumber - 1L) * pageSize;
+            if (skip > int.MaxValue)
+                return Array.Empty<DebtItem>();
+            query = query.Skip((int)skip).Take(pageSize);
 
             var debts = await query
                 .ToListAsync(ct)
@@ -92,6 +94,7 @@ namespace AutoKassa.Services
             {
                 TransactionId = t.Id,
                 Date = t.Date,
+                DebtDueDate = t.DebtDueDate,
                 Amount = t.Amount,
                 RepaidAmount = repaidDict.GetValueOrDefault(t.Id),
                 Status = t.DebtStatus,
@@ -115,98 +118,133 @@ namespace AutoKassa.Services
             string? description = null,
             CancellationToken ct = default)
         {
-            if (amount <= 0)
-                throw new ArgumentException("Сумма погашения должна быть больше нуля", nameof(amount));
+            if (amount <= 0 || amount > FinancialLimits.MaxAmount)
+                throw new ArgumentException($"Сумма погашения должна быть больше нуля и не превышать {FinancialLimits.MaxAmount}", nameof(amount));
 
-            if (paymentType == PaymentType.Debt)
-                throw new ArgumentException("Операция погашения не может иметь тип оплаты «Долг»", nameof(paymentType));
+            if (paymentType is not (PaymentType.Cash or PaymentType.NonCash))
+                throw new ArgumentException("Операция погашения допускает только наличные или безналичные", nameof(paymentType));
 
-            // Соответствует [MaxLength(500)] в Models/Transaction.cs
+            if (date > DateTime.Now)
+                throw new ArgumentException("Дата погашения не может быть в будущем", nameof(date));
+
             if (description?.Length > 500)
                 throw new ArgumentException("Описание не должно превышать 500 символов", nameof(description));
 
-            await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
-            await using var dbTransaction = await context.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-
-            var debt = await context.Transactions
-                .Include(t => t.Category)
-                .Include(t => t.Counterparty)
-                .FirstOrDefaultAsync(t => t.Id == debtTransactionId && !t.IsDeleted, ct)
-                .ConfigureAwait(false);
-
-            if (debt == null)
-                throw new InvalidOperationException($"Долг ID={debtTransactionId} не найден");
-
-            if (debt.PaymentType != PaymentType.Debt)
-                throw new InvalidOperationException("Операция не является долгом");
-
-            if (debt.DebtStatus != DebtStatus.Active)
-                throw new InvalidOperationException("Долг не может быть погашён: он уже погашен или списан");
-
-            // Остаток считаем в том же контексте, без лишнего обращения к БД.
-            var repaidBefore = await context.DebtPayments
-                .AsNoTracking()
-                .Where(dp => dp.DebtTransactionId == debtTransactionId && !dp.RepaymentTransaction.IsDeleted)
-                .SumAsync(dp => (decimal?)dp.Amount, ct)
-                .ConfigureAwait(false) ?? 0m;
-
-            var remaining = debt.Amount - repaidBefore;
-            if (amount > remaining)
-                throw new InvalidOperationException($"Сумма погашения ({amount:N2}) превышает остаток долга ({remaining:N2})");
-
-            // Погашение — обычная операция с тем же типом, что и долг
-            var repayment = new Transaction
+            Transaction repayment;
+            await _writeLock.WaitAsync(ct).ConfigureAwait(false);
+            try
             {
-                Date = date,
-                Amount = amount,
-                Type = debt.Type,
-                PaymentType = paymentType,
-                CategoryId = debt.CategoryId,
-                Description = description,
-                CounterpartyId = debt.CounterpartyId,
-                DebtStatus = DebtStatus.NotDebt,
-                CreatedAt = DateTime.Now,
-                IsDeleted = false
-            };
+                await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+                await using var dbTransaction = await BeginWriteTransactionAsync(context, ct).ConfigureAwait(false);
 
-            context.Transactions.Add(repayment);
-            await context.SaveChangesAsync(ct).ConfigureAwait(false);
+                var debt = await context.Transactions
+                    .Include(t => t.Category)
+                    .Include(t => t.Counterparty)
+                    .FirstOrDefaultAsync(t => t.Id == debtTransactionId && !t.IsDeleted, ct)
+                    .ConfigureAwait(false);
 
-            var debtPayment = new DebtPayment
-            {
-                DebtTransactionId = debtTransactionId,
-                RepaymentTransactionId = repayment.Id,
-                Amount = amount
-            };
+                if (debt == null)
+                    throw new InvalidOperationException($"Долг ID={debtTransactionId} не найден");
 
-            context.DebtPayments.Add(debtPayment);
-            await context.SaveChangesAsync(ct).ConfigureAwait(false);
+                if (debt.PaymentType != PaymentType.Debt)
+                    throw new InvalidOperationException("Операция не является долгом");
 
-            // Пересчитываем статус долга в том же контексте, не создавая новый.
-            var previousStatus = debt.DebtStatus;
-            var repaidTotal = repaidBefore + amount;
-            debt.DebtStatus = repaidTotal >= debt.Amount ? DebtStatus.Repaid : DebtStatus.Active;
-            debt.UpdatedAt = DateTime.Now;
+                if (debt.DebtStatus != DebtStatus.Active)
+                    throw new InvalidOperationException("Долг не может быть погашён: он уже погашен или списан");
 
-            await context.SaveChangesAsync(ct).ConfigureAwait(false);
-            await dbTransaction.CommitAsync(ct).ConfigureAwait(false);
+                var repaidBefore = await context.DebtPayments
+                    .AsNoTracking()
+                    .Where(dp => dp.DebtTransactionId == debtTransactionId && !dp.RepaymentTransaction.IsDeleted)
+                    .SumAsync(dp => (decimal?)dp.Amount, ct)
+                    .ConfigureAwait(false) ?? 0m;
 
-            if (previousStatus != debt.DebtStatus)
-            {
+                var remaining = debt.Amount - repaidBefore;
+                if (amount > remaining)
+                    throw new InvalidOperationException($"Сумма погашения ({amount:N2}) превышает остаток долга ({remaining:N2})");
+
+                var now = DateTime.Now;
+                repayment = new Transaction
+                {
+                    Date = date,
+                    Amount = amount,
+                    Type = debt.Type,
+                    PaymentType = paymentType,
+                    CategoryId = debt.CategoryId,
+                    Description = description,
+                    CounterpartyId = debt.CounterpartyId,
+                    DebtStatus = DebtStatus.NotDebt,
+                    CreatedAt = now,
+                    IsDeleted = false
+                };
+
+                context.Transactions.Add(repayment);
+                await context.SaveChangesAsync(ct).ConfigureAwait(false);
+
+                context.DebtPayments.Add(new DebtPayment
+                {
+                    DebtTransactionId = debtTransactionId,
+                    RepaymentTransactionId = repayment.Id,
+                    Amount = amount
+                });
+
+                var previousStatus = debt.DebtStatus;
+                debt.DebtStatus = repaidBefore + amount >= debt.Amount ? DebtStatus.Repaid : DebtStatus.Active;
+                debt.UpdatedAt = now;
+
+                await context.SaveChangesAsync(ct).ConfigureAwait(false);
+                await dbTransaction.CommitAsync(ct).ConfigureAwait(false);
+
+                repayment.Category = debt.Category;
+                repayment.Counterparty = debt.Counterparty;
+
+                if (previousStatus != debt.DebtStatus)
+                {
+                    _log.Information(
+                        "Статус долга ID={DebtId} изменён с {OldStatus} на {NewStatus}",
+                        debtTransactionId, previousStatus, debt.DebtStatus);
+                }
+
                 _log.Information(
-                    "Статус долга ID={DebtId} изменён с {OldStatus} на {NewStatus}",
-                    debtTransactionId, previousStatus, debt.DebtStatus);
+                    "Создано погашение ID={RepaymentId} для долга ID={DebtId}, сумма={Amount}",
+                    repayment.Id, debtTransactionId, amount);
+            }
+            finally
+            {
+                _writeLock.Release();
             }
 
-            // Загружаем навигационные свойства для возвращаемой операции
-            await context.Entry(repayment).Reference(t => t.Category).LoadAsync(ct).ConfigureAwait(false);
-            await context.Entry(repayment).Reference(t => t.Counterparty).LoadAsync(ct).ConfigureAwait(false);
-
-            _log.Information(
-                "Создано погашение ID={RepaymentId} для долга ID={DebtId}, сумма={Amount}",
-                repayment.Id, debtTransactionId, amount);
+            if (_receiptService != null)
+            {
+                try
+                {
+                    await _receiptService.RefreshAsync(debtTransactionId, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _log.Warning(ex, "Погашение ID={RepaymentId} сохранено, но расписка долга ID={DebtId} не обновлена",
+                        repayment.Id, debtTransactionId);
+                }
+            }
 
             return repayment;
+        }
+
+        public async Task<IReadOnlyList<DebtPaymentInfo>> GetPaymentsAsync(int debtTransactionId, CancellationToken ct = default)
+        {
+            await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            return await context.DebtPayments.AsNoTracking()
+                .Where(p => p.DebtTransactionId == debtTransactionId && !p.RepaymentTransaction.IsDeleted)
+                .OrderByDescending(p => p.RepaymentTransaction.Date)
+                .ThenByDescending(p => p.RepaymentTransactionId)
+                .Select(p => new DebtPaymentInfo
+                {
+                    TransactionId = p.RepaymentTransactionId,
+                    Date = p.RepaymentTransaction.Date,
+                    Amount = p.Amount,
+                    PaymentType = p.RepaymentTransaction.PaymentType,
+                    Description = p.RepaymentTransaction.Description
+                })
+                .ToListAsync(ct).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -214,32 +252,42 @@ namespace AutoKassa.Services
         /// </summary>
         public async Task WriteOffAsync(int debtTransactionId, CancellationToken ct = default)
         {
-            await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
-            var debt = await context.Transactions
-                .FirstOrDefaultAsync(t => t.Id == debtTransactionId && !t.IsDeleted, ct)
-                .ConfigureAwait(false);
+            await _writeLock.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+                await using var dbTransaction = await BeginWriteTransactionAsync(context, ct).ConfigureAwait(false);
+                var debt = await context.Transactions
+                    .FirstOrDefaultAsync(t => t.Id == debtTransactionId && !t.IsDeleted, ct)
+                    .ConfigureAwait(false);
 
-            if (debt == null)
-                throw new InvalidOperationException($"Долг ID={debtTransactionId} не найден");
+                if (debt == null)
+                    throw new InvalidOperationException($"Долг ID={debtTransactionId} не найден");
 
-            if (debt.PaymentType != PaymentType.Debt)
-                throw new InvalidOperationException("Операция не является долгом");
+                if (debt.PaymentType != PaymentType.Debt)
+                    throw new InvalidOperationException("Операция не является долгом");
 
-            // Списывать долг с существующими погашениями нельзя: иначе операции-погашения
-            // останутся в отчётах как реальные доходы/расходы, а остаток долга будет потерян.
-            var repaidAmount = await context.DebtPayments
-                .AsNoTracking()
-                .Where(dp => dp.DebtTransactionId == debtTransactionId && !dp.RepaymentTransaction.IsDeleted)
-                .SumAsync(dp => (decimal?)dp.Amount, ct)
-                .ConfigureAwait(false) ?? 0m;
+                if (debt.DebtStatus != DebtStatus.Active)
+                    throw new InvalidOperationException("Списать можно только активный долг");
 
-            if (repaidAmount > 0)
-                throw new InvalidOperationException("Нельзя списать долг, по которому есть погашения. Удалите погашения перед списанием.");
+                var hasPayments = await context.DebtPayments
+                    .AsNoTracking()
+                    .AnyAsync(dp => dp.DebtTransactionId == debtTransactionId && !dp.RepaymentTransaction.IsDeleted, ct)
+                    .ConfigureAwait(false);
 
-            debt.DebtStatus = DebtStatus.WrittenOff;
-            debt.UpdatedAt = DateTime.Now;
+                if (hasPayments)
+                    throw new InvalidOperationException("Нельзя списать долг, по которому есть погашения. Удалите погашения перед списанием.");
 
-            await context.SaveChangesAsync(ct).ConfigureAwait(false);
+                debt.DebtStatus = DebtStatus.WrittenOff;
+                debt.UpdatedAt = DateTime.Now;
+
+                await context.SaveChangesAsync(ct).ConfigureAwait(false);
+                await dbTransaction.CommitAsync(ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _writeLock.Release();
+            }
 
             _log.Information("Долг ID={DebtId} списан", debtTransactionId);
         }
@@ -249,7 +297,7 @@ namespace AutoKassa.Services
         /// </summary>
         public async Task<decimal> GetRemainingAmountAsync(int debtTransactionId, CancellationToken ct = default)
         {
-            await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
+            await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
             var debt = await context.Transactions
                 .AsNoTracking()
                 .FirstOrDefaultAsync(t => t.Id == debtTransactionId && !t.IsDeleted, ct)
@@ -278,34 +326,49 @@ namespace AutoKassa.Services
         /// </summary>
         public async Task RecalculateStatusAsync(int debtTransactionId, CancellationToken ct = default)
         {
-            await using var context = await _contextFactory.CreateDbContextAsync().ConfigureAwait(false);
-            var debt = await context.Transactions
-                .FirstOrDefaultAsync(t => t.Id == debtTransactionId && !t.IsDeleted, ct)
-                .ConfigureAwait(false);
-
-            if (debt == null || debt.PaymentType != PaymentType.Debt)
-                return;
-
-            if (debt.DebtStatus == DebtStatus.WrittenOff)
-                return;
-
-            var repaid = await context.DebtPayments
-                .Where(dp => dp.DebtTransactionId == debtTransactionId && !dp.RepaymentTransaction.IsDeleted)
-                .SumAsync(dp => (decimal?)dp.Amount, ct)
-                .ConfigureAwait(false) ?? 0m;
-
-            var previousStatus = debt.DebtStatus;
-            debt.DebtStatus = repaid >= debt.Amount ? DebtStatus.Repaid : DebtStatus.Active;
-            debt.UpdatedAt = DateTime.Now;
-
-            await context.SaveChangesAsync(ct).ConfigureAwait(false);
-
-            if (previousStatus != debt.DebtStatus)
+            await _writeLock.WaitAsync(ct).ConfigureAwait(false);
+            try
             {
+                await using var context = await _contextFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+                await using var dbTransaction = await BeginWriteTransactionAsync(context, ct).ConfigureAwait(false);
+                var debt = await context.Transactions
+                    .FirstOrDefaultAsync(t => t.Id == debtTransactionId && !t.IsDeleted, ct)
+                    .ConfigureAwait(false);
+
+                if (debt == null || debt.PaymentType != PaymentType.Debt || debt.DebtStatus == DebtStatus.WrittenOff)
+                    return;
+
+                var repaid = await context.DebtPayments
+                    .Where(dp => dp.DebtTransactionId == debtTransactionId && !dp.RepaymentTransaction.IsDeleted)
+                    .SumAsync(dp => (decimal?)dp.Amount, ct)
+                    .ConfigureAwait(false) ?? 0m;
+
+                var previousStatus = debt.DebtStatus;
+                var newStatus = repaid >= debt.Amount ? DebtStatus.Repaid : DebtStatus.Active;
+                if (previousStatus == newStatus)
+                    return;
+
+                debt.DebtStatus = newStatus;
+                debt.UpdatedAt = DateTime.Now;
+                await context.SaveChangesAsync(ct).ConfigureAwait(false);
+                await dbTransaction.CommitAsync(ct).ConfigureAwait(false);
+
                 _log.Information(
                     "Статус долга ID={DebtId} изменён с {OldStatus} на {NewStatus}",
-                    debtTransactionId, previousStatus, debt.DebtStatus);
+                    debtTransactionId, previousStatus, newStatus);
             }
+            finally
+            {
+                _writeLock.Release();
+            }
+        }
+
+        private static async Task<SqliteTransaction> BeginWriteTransactionAsync(AppDbContext context, CancellationToken ct)
+        {
+            await context.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+            var transaction = ((SqliteConnection)context.Database.GetDbConnection()).BeginTransaction(deferred: false);
+            await context.Database.UseTransactionAsync(transaction, ct).ConfigureAwait(false);
+            return transaction;
         }
     }
 }

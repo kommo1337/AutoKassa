@@ -1,118 +1,103 @@
 <UserControl x:Class="AutoKassa.Views.CounterpartyEditView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:converters="clr-namespace:AutoKassa.Helpers.Converters"
-             Background="Transparent">
+             Width="510" MaxWidth="510" PreviewKeyDown="CounterpartyEditView_PreviewKeyDown">
+    <Grid Margin="26">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
 
-    <UserControl.Resources>
-        <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
-    </UserControl.Resources>
+        <StackPanel Margin="0,0,0,16">
+            <TextBlock Text="{Binding Title}" FontSize="19" FontWeight="SemiBold"/>
+            <TextBlock Text="Поля со звёздочкой обязательны" FontSize="11" Foreground="{StaticResource MutedTextBrush}" Margin="0,3,0,0"/>
+        </StackPanel>
 
-    <Grid Width="440" Margin="28">
-        <StackPanel>
-            <!-- TITLE -->
-            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold"
-                       Foreground="#1A1D23" Margin="0,0,0,24"/>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel IsEnabled="{Binding IsSaving, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=inverse}">
+                <TextBlock Text="ОСНОВНЫЕ ДАННЫЕ" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,9"/>
+                <TextBlock Text="Название * (до 150 символов)" FontSize="12"/>
+                <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="150" Padding="9" Margin="0,5,0,4"/>
+                <TextBlock Text="{Binding NameError}" Foreground="{StaticResource AccentRedBrush}" FontSize="11"
+                           TextWrapping="Wrap" Margin="0,0,0,10" Visibility="{Binding NameError, Converter={StaticResource StringToVisibilityConverter}}"/>
 
-            <!-- NAME -->
-            <TextBlock Text="НАЗВАНИЕ" FontSize="11" FontWeight="SemiBold"
-                       Foreground="#98A2B3" Margin="0,0,0,8"/>
-            <Border Background="#F8F9FB" CornerRadius="11" BorderBrush="#E8EAED" BorderThickness="1"
-                    Margin="0,0,0,16">
-                <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
-                         Padding="12" FontSize="14" Background="Transparent" BorderThickness="0"/>
-            </Border>
-            <TextBlock Text="{Binding NameError}" FontSize="12" Foreground="#ef4444"
-                       Margin="0,-12,0,16"
-                       Visibility="{Binding NameError, Converter={StaticResource BoolToVisibilityConverter}}"/>
-
-            <!-- TYPE -->
-            <TextBlock Text="ТИП" FontSize="11" FontWeight="SemiBold"
-                       Foreground="#98A2B3" Margin="0,0,0,8"/>
-            <Border Background="#F8F9FB" CornerRadius="11" BorderBrush="#E8EAED" BorderThickness="1"
-                    Margin="0,0,0,16" Padding="4">
-                <ComboBox ItemsSource="{Binding AvailableTypes}"
-                          SelectedItem="{Binding Type}"
-                          Padding="8" FontSize="14"
-                          Background="Transparent" BorderThickness="0">
+                <TextBlock Text="Тип" FontSize="12"/>
+                <ComboBox ItemsSource="{Binding AvailableTypes}" SelectedItem="{Binding Type}" Padding="8" Margin="0,5,0,12">
                     <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Converter={StaticResource CounterpartyTypeToTextConverter}}"/>
-                        </DataTemplate>
+                        <DataTemplate><TextBlock Text="{Binding Converter={StaticResource CounterpartyTypeToTextConverter}}"/></DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
-            </Border>
 
-            <!-- PHONE -->
-            <TextBlock Text="ТЕЛЕФОН" FontSize="11" FontWeight="SemiBold"
-                       Foreground="#98A2B3" Margin="0,0,0,8"/>
-            <Border Background="#F8F9FB" CornerRadius="11" BorderBrush="#E8EAED" BorderThickness="1"
-                    Margin="0,0,0,16">
-                <TextBox Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}"
-                         Padding="12" FontSize="14" Background="Transparent" BorderThickness="0"/>
-            </Border>
+                <TextBlock Text="Телефон (до 20 символов)" FontSize="12"/>
+                <TextBox Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}" MaxLength="20" Padding="9" Margin="0,5,0,4"/>
+                <TextBlock Text="{Binding PhoneError}" Foreground="{StaticResource AccentRedBrush}" FontSize="11"
+                           Margin="0,0,0,10" Visibility="{Binding PhoneError, Converter={StaticResource StringToVisibilityConverter}}"/>
 
-            <!-- NOTES -->
-            <TextBlock Text="ПРИМЕЧАНИЯ" FontSize="11" FontWeight="SemiBold"
-                       Foreground="#98A2B3" Margin="0,0,0,8"/>
-            <Border Background="#F8F9FB" CornerRadius="11" BorderBrush="#E8EAED" BorderThickness="1"
-                    Margin="0,0,0,24">
-                <TextBox Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
-                         Padding="12" FontSize="14" Background="Transparent" BorderThickness="0"
-                         TextWrapping="Wrap" AcceptsReturn="False" Height="72" MaxLength="500"/>
-            </Border>
+                <TextBlock Text="Примечания (до 500 символов)" FontSize="12"/>
+                <TextBox Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}" MinHeight="64" MaxLength="500"
+                         TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Padding="9" Margin="0,5,0,4"/>
+                <TextBlock Text="{Binding NotesError}" Foreground="{StaticResource AccentRedBrush}" FontSize="11"
+                           TextWrapping="Wrap" Margin="0,0,0,10" Visibility="{Binding NotesError, Converter={StaticResource StringToVisibilityConverter}}"/>
 
-            <!-- IS ACTIVE -->
-            <CheckBox IsChecked="{Binding IsActive}" Content="Активен" FontSize="14"
-                      Foreground="#344054" Margin="0,0,0,24"/>
+                <CheckBox Content="Активен" IsChecked="{Binding IsActive}" Margin="0,2,0,14"
+                          Visibility="{Binding IsEditMode, Converter={StaticResource BoolToVisibilityConverter}}"
+                          ToolTip="Неактивному контрагенту нельзя добавить новый долг"/>
 
-            <!-- BUTTONS -->
+                <Button Command="{Binding ToggleDetailsCommand}" Content="{Binding DetailsButtonText}"
+                        Style="{StaticResource ActionButtonStyle}" HorizontalContentAlignment="Left" MinHeight="38" Margin="0,0,0,10"/>
+                <Border BorderBrush="{StaticResource BorderLightBrush}" BorderThickness="1" CornerRadius="10" Padding="13"
+                        Visibility="{Binding IsDetailsExpanded, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <StackPanel>
+                        <TextBlock Text="Эти поля используются в долговых расписках" FontSize="11"
+                                   Foreground="{StaticResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton Content="Физическое лицо" IsChecked="{Binding IsIndividual}" GroupName="Kind" Margin="0,0,18,12"/>
+                            <RadioButton Content="Организация" IsChecked="{Binding IsOrganization}" GroupName="Kind" Margin="0,0,0,12"/>
+                        </StackPanel>
+                        <TextBlock Text="Полное ФИО / юридическое наименование (до 300)" FontSize="11"/>
+                        <TextBox Text="{Binding FullName}" MaxLength="300" Padding="8" Margin="0,4,0,10"/>
+                        <TextBlock Text="Адрес (до 500 символов)" FontSize="11"/>
+                        <TextBox Text="{Binding Address}" MaxLength="500" Padding="8" Margin="0,4,0,10"/>
+                        <StackPanel Visibility="{Binding IsOrganization, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="ИНН (до 20 символов)" FontSize="11"/>
+                            <TextBox Text="{Binding Inn}" MaxLength="20" Padding="8" Margin="0,4,0,10"/>
+                            <TextBlock Text="ОГРН (до 20 символов)" FontSize="11"/>
+                            <TextBox Text="{Binding Ogrn}" MaxLength="20" Padding="8" Margin="0,4,0,10"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding IsIndividual, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="Серия и номер паспорта (до 30)" FontSize="11"/>
+                            <TextBox Text="{Binding PassportSeriesNumber}" MaxLength="30" Padding="8" Margin="0,4,0,10"/>
+                            <TextBlock Text="Кем выдан (до 300 символов)" FontSize="11"/>
+                            <TextBox Text="{Binding PassportIssuedBy}" MaxLength="300" Padding="8" Margin="0,4,0,10"/>
+                            <TextBlock Text="Дата выдачи" FontSize="11"/>
+                            <DatePicker SelectedDate="{Binding PassportIssueDate}" Margin="0,4,0,10"/>
+                            <TextBlock Text="Код подразделения (до 20)" FontSize="11"/>
+                            <TextBox Text="{Binding PassportDivisionCode}" MaxLength="20" Padding="8" Margin="0,4,0,10"/>
+                        </StackPanel>
+                        <TextBlock Text="Представитель (до 200 символов)" FontSize="11"/>
+                        <TextBox Text="{Binding Representative}" MaxLength="200" Padding="8" Margin="0,4,0,10"/>
+                        <TextBlock Text="Основание полномочий (до 300)" FontSize="11"/>
+                        <TextBox Text="{Binding AuthorityBasis}" MaxLength="300" Padding="8" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="2" Margin="0,16,0,0">
+            <ProgressBar Height="3" IsIndeterminate="True" Margin="0,0,0,9"
+                         Visibility="{Binding IsSaving, Converter={StaticResource BoolToVisibilityConverter}}"/>
+            <TextBlock Text="Ctrl+Enter — сохранить · Esc — закрыть" FontSize="10"
+                       Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,9"/>
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Button Grid.Column="0" Content="Отмена" Command="{Binding CancelCommand}"
-                        Margin="0,0,8,0" Padding="12" FontSize="14" FontWeight="SemiBold"
-                        Background="#F0F2F5" Foreground="#344054" BorderThickness="0" Cursor="Hand">
-                    <Button.Style>
-                        <Style TargetType="Button">
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border Background="{TemplateBinding Background}" CornerRadius="11"
-                                                Padding="{TemplateBinding Padding}">
-                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                        </Border>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </Button.Style>
-                </Button>
+                <Button Content="Отмена" Command="{Binding CancelCommand}" Style="{StaticResource ActionButtonStyle}"
+                        MinHeight="40" Margin="0,0,7,0"/>
                 <Button Grid.Column="1" Content="Сохранить" Command="{Binding SaveCommand}"
-                        Margin="8,0,0,0" Padding="12" FontSize="14" FontWeight="SemiBold"
-                        Background="#22c55e" Foreground="White" BorderThickness="0" Cursor="Hand">
-                    <Button.Style>
-                        <Style TargetType="Button">
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border Background="{TemplateBinding Background}" CornerRadius="11"
-                                                Padding="{TemplateBinding Padding}">
-                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                        </Border>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                            <Style.Triggers>
-                                <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="Background" Value="#CCCCCC"/>
-                                </Trigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
+                        Style="{StaticResource PillButton}" MinHeight="40" Margin="7,0,0,0"/>
             </Grid>
         </StackPanel>
     </Grid>

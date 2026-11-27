@@ -8,15 +8,16 @@ namespace AutoKassa.Tests.Services.Backup
         public int StartCallCount { get; private set; }
         public int RequestCheckCallCount { get; private set; }
         public int StopCallCount { get; private set; }
+        public bool StopResult { get; set; } = true;
 
         public void Start() => StartCallCount++;
 
         public void RequestCheck() => RequestCheckCallCount++;
 
-        public Task StopAsync(TimeSpan? timeout = null)
+        public Task<bool> StopAsync(TimeSpan? timeout = null)
         {
             StopCallCount++;
-            return Task.CompletedTask;
+            return Task.FromResult(StopResult);
         }
     }
 }

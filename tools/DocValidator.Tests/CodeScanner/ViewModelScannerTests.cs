@@ -145,6 +145,23 @@ namespace AutoKassa.ViewModels.Reports
     }
 
     [Fact]
+    public void Scan_WithSealedFileScopedViewModel_ParsesClass()
+    {
+        (string projectRoot, string appPath) = CreateProjectWithViewModel("DebtsViewModel.cs", @"
+namespace AutoKassa.ViewModels;
+public sealed class DebtsViewModel : ViewModelBase
+{
+    public DebtsViewModel(IDebtService debtService) { }
+}
+");
+
+        var result = ViewModelScanner.Scan(projectRoot, appPath);
+
+        result.Should().ContainSingle();
+        result.Single().ConstructorParameters.Should().ContainSingle().Which.Should().Be("IDebtService");
+    }
+
+    [Fact]
     public void Scan_WithNoViewModelsDirectory_ReturnsEmptyList()
     {
         string projectRoot = CreateTempDirectory();

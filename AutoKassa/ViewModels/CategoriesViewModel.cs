@@ -204,7 +204,17 @@ namespace AutoKassa.ViewModels
             var category = SelectedCategory;
             if (category == null) return;
 
-            var operationCount = await _categoryService.GetOperationCountAsync(category.Id);
+            int operationCount;
+            try
+            {
+                operationCount = await _categoryService.GetOperationCountAsync(category.Id);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Ошибка проверки операций категории {CategoryId}", category.Id);
+                _dialogService.ShowError("Не удалось проверить категорию. Попробуйте ещё раз. Подробности — в файле журнала (папка logs).");
+                return;
+            }
 
             if (operationCount > 0)
             {
@@ -248,7 +258,10 @@ namespace AutoKassa.ViewModels
                     }
                     else
                     {
-                        _dialogService.ShowError("Не удалось удалить категорию");
+                        await _categoryService.DeactivateAsync(category.Id);
+                        await LoadCategoriesAsync();
+                        _dataChangeService?.NotifyDataChanged();
+                        _toastService.ShowInfo($"Категория \u00ab{category.Name}\u00bb скрыта из списков выбора");
                     }
                 }
                 catch (InvalidOperationException ex)

@@ -11,44 +11,22 @@ namespace AutoKassa.Services
     public class DialogService : IDialogService
     {
         private readonly IServiceProvider _serviceProvider;
+        private readonly IToastNotificationService _toastService;
 
-        public DialogService(IServiceProvider serviceProvider)
+        public DialogService(IServiceProvider serviceProvider, IToastNotificationService toastService)
         {
             _serviceProvider = serviceProvider;
+            _toastService = toastService;
         }
 
-        /// <summary>
-        /// Показать сообщение об ошибке
-        /// </summary>
-        public void ShowError(string message, string title = "Ошибка")
-        {
-            MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Error);
-        }
+        public void ShowError(string message, string title = "Ошибка") => _toastService.ShowError(message);
 
-        /// <summary>
-        /// Показать предупреждение
-        /// </summary>
-        public void ShowWarning(string message, string title = "Предупреждение")
-        {
-            MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
+        public void ShowWarning(string message, string title = "Предупреждение") => _toastService.ShowInfo(message);
 
-        /// <summary>
-        /// Показать информационное сообщение
-        /// </summary>
-        public void ShowInfo(string message, string title = "Информация")
-        {
-            MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Information);
-        }
+        public void ShowInfo(string message, string title = "Информация") => _toastService.ShowInfo(message);
 
-        /// <summary>
-        /// Показать диалог подтверждения
-        /// </summary>
-        public bool ShowConfirmation(string message, string title = "Подтверждение")
-        {
-            var result = MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Question);
-            return result == MessageBoxResult.Yes;
-        }
+        public bool ShowConfirmation(string message, string title = "Подтверждение") =>
+            Views.ConfirmationDialogView.Show(Application.Current?.MainWindow, message, title);
 
         /// <summary>
         /// Показать диалог для указанного ViewModel, создавая его через DI

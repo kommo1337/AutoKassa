@@ -132,6 +132,9 @@ namespace AutoKassa.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
                     b.Property<double>("WindowHeight")
                         .HasColumnType("REAL");
 
@@ -177,6 +180,7 @@ namespace AutoKassa.Migrations
                             ShowNotifications = true,
                             ShowOperationsInSidebar = false,
                             Theme = "Light",
+                            Version = 0,
                             WindowHeight = 700.0,
                             WindowWidth = 1200.0,
                             YandexDiskBackupEnabled = false
@@ -358,10 +362,29 @@ namespace AutoKassa.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Address")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AuthorityBasis")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("FullName")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Inn")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsOrganization")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Name")
@@ -373,11 +396,38 @@ namespace AutoKassa.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Ogrn")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PassportDivisionCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("PassportIssueDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PassportIssuedBy")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PassportSeriesNumber")
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Phone")
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Representative")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Type")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
@@ -526,6 +576,9 @@ namespace AutoKassa.Migrations
                     b.Property<int>("DebtTransactionId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsDeletedWithDebt")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("RepaymentTransactionId")
                         .HasColumnType("INTEGER");
 
@@ -542,6 +595,64 @@ namespace AutoKassa.Migrations
                         .HasDatabaseName("IX_DebtPayment_DebtTransactionId_RepaymentTransactionId");
 
                     b.ToTable("DebtPayments");
+                });
+
+            modelBuilder.Entity("AutoKassa.Models.DebtReceipt", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("City")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreditorDetails")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreditorName")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreditorSignatory")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DebtTransactionId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DebtorDetails")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DebtorName")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DebtorSignatory")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Template")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DebtTransactionId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_DebtReceipt_DebtTransactionId");
+
+                    b.ToTable("DebtReceipts");
                 });
 
             modelBuilder.Entity("AutoKassa.Models.FavoriteReport", b =>
@@ -573,6 +684,59 @@ namespace AutoKassa.Migrations
                     b.ToTable("FavoriteReports");
                 });
 
+            modelBuilder.Entity("AutoKassa.Models.OrganizationProfile", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AuthorityBasis")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("City")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Inn")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LegalName")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Ogrn")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Signatory")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("OrganizationProfiles");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1
+                        });
+                });
+
             modelBuilder.Entity("AutoKassa.Models.Transaction", b =>
                 {
                     b.Property<int>("Id")
@@ -595,6 +759,9 @@ namespace AutoKassa.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("Date")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("DebtDueDate")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("DebtStatus")
@@ -712,6 +879,17 @@ namespace AutoKassa.Migrations
                     b.Navigation("DebtTransaction");
 
                     b.Navigation("RepaymentTransaction");
+                });
+
+            modelBuilder.Entity("AutoKassa.Models.DebtReceipt", b =>
+                {
+                    b.HasOne("AutoKassa.Models.Transaction", "DebtTransaction")
+                        .WithOne()
+                        .HasForeignKey("AutoKassa.Models.DebtReceipt", "DebtTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("DebtTransaction");
                 });
 
             modelBuilder.Entity("AutoKassa.Models.Transaction", b =>
